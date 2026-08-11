@@ -1,0 +1,21 @@
+{
+  "default_branch": "main",
+  "branches": [
+    "main",
+    "main_backup",
+    "origin",
+    "staging"
+  ],
+  "parent": {
+    "main": null,
+    "main_backup": "main",
+    "origin": "main",
+    "staging": "main"
+  },
+  "order": [
+    "main",
+    "main_backup",
+    "origin",
+    "staging"
+  ]
+}
