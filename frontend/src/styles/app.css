@@ -1,0 +1,75 @@
+/* Small custom overrides layered on top of the demo1 (Metronic) theme bundle.
+   The original theme's mobile sidebar drawer is driven by Metronic's own JS
+   plugin (KTDrawer), which this app intentionally does not load (to avoid
+   fighting React's DOM ownership). This file re-implements the same visual
+   behavior — an off-canvas sidebar below the lg breakpoint — with a plain
+   CSS class toggled from React state instead. */
+
+.app-sidebar-toggle-btn {
+  display: none !important;
+}
+
+@media (max-width: 991.98px) {
+  .app-sidebar-toggle-btn {
+    display: inline-flex !important;
+  }
+
+  .app-sidebar {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 105;
+    transform: translateX(-100%);
+    transition: transform 0.3s ease;
+  }
+
+  .app-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .app-sidebar-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 104;
+    background-color: rgba(0, 0, 0, 0.25);
+  }
+}
+
+/* The sidebar's own scroll region is normally computed by the theme's
+   KTScroll JS plugin (data-kt-scroll), which this app doesn't load.
+   Constrain the menu area to the remaining height below the logo so it
+   scrolls independently — and only when its content actually overflows —
+   instead of the whole page scrolling underneath it. */
+.app-sidebar-menu {
+  flex: 1 1 0 !important;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-sidebar-wrapper {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menu-link,
+.page-link,
+.card-toolbar .btn {
+  cursor: pointer;
+}
+
+.app-content {
+  min-width: 0;
+}
+
+/* The theme's header background depends on CSS variables set up by a JS
+   layout builder this app doesn't run, which left it transparent — page
+   content showed through while scrolling underneath the fixed header. */
+.app-header {
+  background-color: #ffffff !important;
+  border-bottom: 1px solid #e4e6ef !important;
+}
