@@ -4,14 +4,16 @@ import SignIn from '../pages/auth/SignIn';
 import Dashboard from '../pages/dashboard/Dashboard';
 import Workflow from '../pages/workflow/Workflow';
 import WorkflowEditorProvider from '../pages/workflow/WorkflowEditorContext';
-import WorkflowBoard from '../pages/workflow/WorkflowBoard';
-import StageDetail from '../pages/workflow/StageDetail';
+import PhaseList from '../pages/workflow/phase/PhaseList';
+import StageDetail from '../pages/workflow/stage/StageDetail';
 import Tasks from '../pages/tasks/Tasks';
 import Talents from '../pages/talent/Talents';
 import TalentDetail from '../pages/talent/TalentDetail';
 import Agents from '../pages/agents/Agents';
 import Photographers from '../pages/photographers/Photographers';
+import PhotographerDetail from '../pages/photographers/PhotographerDetail';
 import Resources from '../pages/resources/Resources';
+import Documents from '../pages/resources/Documents';
 import EmailTemplates from '../pages/emails/EmailTemplates';
 import Messages from '../pages/messages/Messages';
 import Announcements from '../pages/announcements/Announcements';
@@ -28,7 +30,7 @@ export default function AppRoutes() {
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="workflow" element={<Workflow />} />
         <Route path="workflow/:workflowId" element={<WorkflowEditorProvider />}>
-          <Route index element={<WorkflowBoard />} />
+          <Route index element={<PhaseList />} />
           <Route path="stage/:stageId" element={<StageDetail />} />
         </Route>
         <Route path="tasks" element={<Tasks />} />
@@ -36,7 +38,8 @@ export default function AppRoutes() {
         <Route path="talent/:id" element={<TalentDetail />} />
         <Route path="agents" element={<Agents />} />
         <Route path="photographers" element={<Photographers />} />
-        <Route path="documents" element={<Resources />} />
+        <Route path="photographers/:id" element={<PhotographerDetail />} />
+        <Route path="documents" element={<Documents />} />
         <Route path="email-templates" element={<EmailTemplates />} />
         <Route path="messages" element={<Messages />} />
         <Route path="announcements" element={<Announcements />} />

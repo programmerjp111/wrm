@@ -6,3 +6,9 @@ export const agents = [
   { name: 'Owen Pratt', email: 'owen@wilhelminarm.com', division: 'Lifestyle', duty: 'Scout', load: 12, status: 'Invited' },
   { name: 'Dana Ellis', email: 'dana@wilhelminarm.com', division: '—', duty: 'Accounts', load: null, status: 'Active' },
 ];
+
+export const agentDivisions = ['New Faces', 'M2', 'D2', 'Talent', 'Lifestyle', 'Kids & Teens', 'Commercial'];
+
+export const agentDuties = [
+  'Development agent', 'Booker', 'Scout', 'Accounts', 'Head of division', 'Agency admin',
+];

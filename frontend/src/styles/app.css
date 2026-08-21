@@ -73,3 +73,33 @@
   background-color: #ffffff !important;
   border-bottom: 1px solid #e4e6ef !important;
 }
+
+.wrm-rich-editor {
+  background-color: #ffffff;
+  border-radius: 0.475rem;
+}
+
+.wrm-rich-editor .ql-toolbar.ql-snow {
+  border-color: var(--bs-gray-300);
+  border-top-left-radius: 0.475rem;
+  border-top-right-radius: 0.475rem;
+}
+
+.wrm-rich-editor .ql-container.ql-snow {
+  border-color: var(--bs-gray-300);
+  border-bottom-left-radius: 0.475rem;
+  border-bottom-right-radius: 0.475rem;
+  font-family: inherit;
+  font-size: 1.1rem;
+}
+
+.wrm-rich-editor .ql-editor {
+  min-height: 112px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wrm-rich-editor .ql-editor.ql-blank::before {
+  color: var(--bs-gray-500);
+  font-style: normal;
+}

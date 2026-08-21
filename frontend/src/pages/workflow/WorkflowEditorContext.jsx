@@ -1,11 +1,27 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-import { phases as initialPhases, workflows } from '../../mock/workflow';
 
 const WorkflowEditorContext = createContext(null);
 
 let nextId = 1000;
 export const genId = (prefix) => `${prefix}-new-${nextId++}`;
+
+function normalizeStage(s) {
+  const rawOptions = Array.isArray(s.options) && s.options.length > 0 ? s.options : [{ id: genId('opt'), name: 'Default' }];
+  return {
+    ...s,
+    type: s.type ?? 'info',
+    status: s.status ?? 'live',
+    days: s.duration ?? s.days ?? null,
+    rules: s.rules ?? [],
+    options: rawOptions.map((o) => ({
+      id: o.id,
+      name: o.name,
+      groups: o.groups ?? [{ id: genId('grp'), name: null, steps: [] }],
+      resources: o.resources ?? [],
+    })),
+  };
+}
 
 export function useWorkflowEditor() {
   const ctx = useContext(WorkflowEditorContext);
@@ -13,27 +29,48 @@ export function useWorkflowEditor() {
   return ctx;
 }
 
-// Wraps the board + stage-detail routes for one workflow so both can read
-// and mutate the same in-memory phases/stages — without this, navigating
-// from the board to a stage's detail page (and back) would reset edits,
-// since each page would otherwise own its own copy of the mock data.
 export default function WorkflowEditorProvider() {
   const { workflowId } = useParams();
-  const workflow = workflows.find((w) => w.id === workflowId);
+  const [workflow, setWorkflow] = useState(undefined);
+  const [phases, setPhases] = useState([]);
+  const [phasesLoading, setPhasesLoading] = useState(true);
 
-  // structuredClone gives every workflow session its own deep copy of the
-  // (deeply nested — phases > stages > options > groups > steps) mock data,
-  // so edits here never leak back into the shared mock module and corrupt
-  // it for the next time a workflow is opened.
-  const [phases, setPhases] = useState(() => structuredClone(initialPhases));
+  const loadPhases = () => {
+    setPhasesLoading(true);
+    return fetch(`/api/workflows/${workflowId}/phases`)
+      .then((r) => r.json())
+      .then((rows) =>
+        Promise.all(
+          rows.map((p) =>
+            fetch(`/api/phases/${p.id}/stages`)
+              .then((r) => r.json())
+              .then((stages) => ({ ...p, stages: stages.map(normalizeStage) }))
+              .catch(() => ({ ...p, stages: [] }))
+          )
+        )
+      )
+      .then(setPhases)
+      .catch(console.error)
+      .finally(() => setPhasesLoading(false));
+  };
 
-  const editable = !!workflow && !workflow.locked;
+  useEffect(() => {
+    fetch(`/api/workflows/${workflowId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setWorkflow)
+      .catch(() => setWorkflow(null));
+    loadPhases();
+  }, [workflowId]);
 
-  const value = useMemo(() => ({ workflow, phases, setPhases, editable }), [workflow, phases, editable]);
+  const editable = !!workflow && workflow.status !== 'published';
 
-  if (!workflow) {
-    return <Navigate to="/workflow" replace />;
-  }
+  const value = useMemo(
+    () => ({ workflow, phases, setPhases, editable, workflowId, loadPhases, phasesLoading }),
+    [workflow, phases, editable, workflowId, phasesLoading]
+  );
+
+  if (workflow === undefined) return null;
+  if (workflow === null) return <Navigate to="/workflow" replace />;
 
   return (
     <WorkflowEditorContext.Provider value={value}>
