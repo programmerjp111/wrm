@@ -44,22 +44,22 @@ function withUrls(req, r) {
   };
 }
 
+// GET /api/photographers
+router.get('/', async (req, res) => {
+  try {
+    const rows = await Photographer.findAll({ include, order: [['id', 'DESC']] });
+    res.json(rows.map((r) => withUrls(req, r)));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // GET /api/photographers/:id
 router.get('/:id', async (req, res) => {
   try {
     const row = await Photographer.findByPk(req.params.id, { include });
     if (!row) return res.status(404).json({ message: 'Not found' });
     res.json(withUrls(req, row));
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// GET /api/photographers
-router.get('/', async (req, res) => {
-  try {
-    const rows = await Photographer.findAll({ include, order: [['id', 'DESC']] });
-    res.json(rows.map((r) => withUrls(req, r)));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

@@ -1,32 +1,37 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
 export default function SignIn() {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    if (!password) {
-      setError('Password is required.');
-      return;
-    }
+    if (!email) { setError('Email is required.'); return; }
+    if (!password) { setError('Password is required.'); return; }
 
     setSubmitting(true);
-    // No backend yet — mock login, then continue to the dashboard.
-    setTimeout(() => {
-      setSubmitting(false);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.message || 'Login failed.'); return; }
+      login(data);
       navigate('/dashboard');
-    }, 900);
+    } catch {
+      setError('Could not connect to server.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -45,29 +50,14 @@ export default function SignIn() {
         <div className="d-flex flex-lg-row-fluid">
           <div className="d-flex flex-column flex-center pb-0 pb-lg-10 p-10 w-100">
             <div className="text-center mb-6">
-                <img
-                  src="/assets/media/logos/wlogo_white.png"
-                  alt="Wilhelmina Rocky Mountains"
-                  style={{
-                  width: '300px',
-                  height: 'auto',
-                }}
-                />
-              {/* <div
-                className="fw-bold fs-2 text-white text-uppercase"
-                style={{ letterSpacing: '.2em' }}
-              >
-                Wilhelmina
-              </div>
-              <div
-                className="fs-8 text-gray-400 text-uppercase mt-1"
-                style={{ letterSpacing: '.4em' }}
-              >
-                Rocky Mountains
-              </div> */}
+              <img
+                src="/assets/media/logos/wlogo_white.png"
+                alt="Wilhelmina Rocky Mountains"
+                style={{ width: '300px', height: 'auto' }}
+              />
             </div>
             <div className="text-gray-400 fs-base text-center fw-semibold" style={{ maxWidth: 600 }}>
-            Wilhelmina Rocky Mountains is the largest full-service model, talent, and artist agency representing the entire Rocky Mountain region. Renowned for our unparalleled commitment to both clients and talent, we specialize in providing regional opportunities while also scouting, developing, and managing models in major markets around the world.
+              Wilhelmina Rocky Mountains is the largest full-service model, talent, and artist agency representing the entire Rocky Mountain region.
             </div>
           </div>
         </div>
@@ -82,16 +72,14 @@ export default function SignIn() {
                     <div className="text-gray-500 fw-semibold fs-6">To get started, please sign in</div>
                   </div>
 
-                  {error && (
-                    <div className="alert alert-danger py-3 mb-6">{error}</div>
-                  )}
+                  {error && <div className="alert alert-danger py-3 mb-6">{error}</div>}
 
                   <div className="fv-row mb-8">
                     <input
-                      type="text"
+                      type="email"
                       placeholder="Email"
                       name="email"
-                      autoComplete="off"
+                      autoComplete="email"
                       className="form-control bg-transparent"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -103,7 +91,7 @@ export default function SignIn() {
                       type="password"
                       placeholder="Password"
                       name="password"
-                      autoComplete="off"
+                      autoComplete="current-password"
                       className="form-control bg-transparent"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -129,10 +117,6 @@ export default function SignIn() {
                       )}
                     </button>
                   </div>
-
-                  {/* <div className="text-center text-muted fs-8">
-                    Static frontend build — any email/password signs you in.
-                  </div> */}
                 </form>
               </div>
             </div>

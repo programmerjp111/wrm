@@ -1,111 +1,130 @@
-import { useEffect, useRef } from 'react';
-import Quill from 'quill';
-import 'quill/dist/quill.snow.css';
+import { useMemo } from 'react';
+import { CKEditor } from '@ckeditor/ckeditor5-react';
+import {
+  Autoformat,
+  AutoImage,
+  AutoLink,
+  Base64UploadAdapter,
+  Bold,
+  ClassicEditor,
+  Essentials,
+  FontBackgroundColor,
+  FontColor,
+  GeneralHtmlSupport,
+  Heading,
+  Image,
+  ImageInsert,
+  ImageResize,
+  ImageStyle,
+  ImageToolbar,
+  Italic,
+  Link,
+  List,
+  Paragraph,
+  PasteFromOffice,
+  RemoveFormat,
+  Strikethrough,
+  Underline,
+} from 'ckeditor5';
+import 'ckeditor5/ckeditor5.css';
 
-const EMPTY_HTML = '<p><br></p>';
-
-const DEFAULT_TOOLBAR = [
-  ['bold', 'italic', 'underline'],
-  [{ list: 'ordered' }, { list: 'bullet' }],
-  ['link'],
-  ['clean'],
+const PLUGINS = [
+  Autoformat,
+  AutoImage,
+  AutoLink,
+  // Inserted/pasted images are inlined as data URLs, so no upload endpoint is needed.
+  Base64UploadAdapter,
+  Bold,
+  Essentials,
+  FontBackgroundColor,
+  FontColor,
+  GeneralHtmlSupport,
+  Heading,
+  Image,
+  ImageInsert,
+  ImageResize,
+  ImageStyle,
+  ImageToolbar,
+  Italic,
+  Link,
+  List,
+  Paragraph,
+  PasteFromOffice,
+  RemoveFormat,
+  Strikethrough,
+  Underline,
 ];
 
-function normalize(html) {
-  const t = (html || '').trim();
-  return t === EMPTY_HTML ? '' : t;
-}
+const TOOLBAR = [
+  'undo',
+  'redo',
+  '|',
+  'heading',
+  '|',
+  'bold',
+  'italic',
+  'underline',
+  'strikethrough',
+  '|',
+  'fontColor',
+  'fontBackgroundColor',
+  '|',
+  'bulletedList',
+  'numberedList',
+  '|',
+  'link',
+  'insertImage',
+  '|',
+  'removeFormat',
+];
 
-/**
- * RichTextEditor — reusable Quill wrapper
- *
- * Props:
- *   value        {string}   HTML string (controlled)
- *   onChange     {fn}       Called with HTML string on every change
- *   placeholder  {string}
- *   toolbar      {Array}    Quill toolbar config (defaults to DEFAULT_TOOLBAR)
- *   readOnly     {boolean}  Renders editor without toolbar, non-editable
- *   disabled     {boolean}  Same as readOnly
- *   className    {string}   Extra class on the wrapper div
- */
-export default function RichTextEditor({
-  value,
-  onChange,
-  placeholder = '',
-  toolbar = DEFAULT_TOOLBAR,
-  readOnly = false,
-  disabled = false,
-  className = '',
-  quillRef: externalRef = null,
-}) {
-  const editorRef = useRef(null);
-  const quillRef = useRef(null);
-  const onChangeRef = useRef(onChange);
-
-  // Keep onChange ref fresh without re-initialising Quill
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
-
-  useEffect(() => {
-    const container = editorRef.current;
-    if (!container) return;
-
-    const isReadOnly = readOnly || disabled;
-
-    const quill = new Quill(container, {
-      theme: 'snow',
+export default function RichTextEditor({ value, onChange, placeholder = 'Write email body content…', height = 200 }) {
+  const config = useMemo(
+    () => ({
+      // Self-hosted open-source (GPL) distribution — see CKEditor 5 licensing.
+      licenseKey: 'GPL',
+      plugins: PLUGINS,
+      toolbar: TOOLBAR,
       placeholder,
-      readOnly: isReadOnly,
-      modules: {
-        toolbar: isReadOnly ? false : toolbar,
+      heading: {
+        options: [
+          { model: 'paragraph', title: 'Normal', class: 'ck-heading_paragraph' },
+          { model: 'heading1', view: 'h1', title: 'Heading 1', class: 'ck-heading_heading1' },
+          { model: 'heading2', view: 'h2', title: 'Heading 2', class: 'ck-heading_heading2' },
+          { model: 'heading3', view: 'h3', title: 'Heading 3', class: 'ck-heading_heading3' },
+        ],
       },
-    });
-
-    quill.root.innerHTML = value || '';
-
-    const handleChange = () => {
-      onChangeRef.current?.(normalize(quill.root.innerHTML));
-    };
-
-    if (!isReadOnly) {
-      quill.on('text-change', handleChange);
-    }
-
-    quillRef.current = quill;
-    if (externalRef) externalRef.current = quill;
-
-    return () => {
-      quill.off('text-change', handleChange);
-      quillRef.current = null;
-      if (externalRef) externalRef.current = null;
-
-      // Remove Quill-injected toolbar (critical for React StrictMode)
-      container.parentElement
-        ?.querySelectorAll('.ql-toolbar')
-        .forEach((el) => el.remove());
-
-      // Reset the editor node so Quill can re-init cleanly
-      container.className = '';
-      container.innerHTML = '';
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeholder, readOnly, disabled]);
-  // ↑ toolbar intentionally omitted — changing toolbar at runtime is unsupported by Quill
-
-  // Sync external value changes when editor is not focused
-  useEffect(() => {
-    const quill = quillRef.current;
-    if (!quill || quill.hasFocus()) return;
-    const next = normalize(value);
-    if (normalize(quill.root.innerHTML) !== next) {
-      quill.root.innerHTML = next;
-    }
-  }, [value]);
+      image: {
+        toolbar: ['imageTextAlternative', '|', 'imageStyle:inline', 'imageStyle:wrapText', 'imageStyle:breakText'],
+      },
+      link: {
+        defaultProtocol: 'https://',
+        addTargetToExternalLinks: true,
+      },
+      // Keeps inline styles/classes that already exist in stored bodies (authored in the
+      // previous editor) instead of stripping them on load.
+      htmlSupport: {
+        allow: [
+          {
+            name: /^(p|div|span|h[1-6]|strong|b|em|i|u|s|strike|a|img|ul|ol|li|blockquote|br|hr)$/,
+            styles: true,
+            classes: true,
+            attributes: ['dir', 'data-list'],
+          },
+        ],
+      },
+    }),
+    [placeholder],
+  );
 
   return (
-    <div className={`wrm-rich-editor${className ? ` ${className}` : ''}`}>
-      <div ref={editorRef} />
+    <div className="wrm-rich-editor" style={{ '--wrm-rich-editor-min-height': `${height}px` }}>
+      <CKEditor
+        editor={ClassicEditor}
+        config={config}
+        data={value || ''}
+        onChange={(_event, editor) => onChange(editor.getData())}
+      />
     </div>
   );
 }

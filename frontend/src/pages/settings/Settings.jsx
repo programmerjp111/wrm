@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import { useAuth } from '../../context/AuthContext';
+import { toasts } from '../../utils/toasts';
 
 const TABS = ['General Settings', 'Agent Types', 'Photographer Styles'];
 
-const TIMEZONES = Intl.supportedValuesOf('timeZone');
+const TIMEZONES = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['America/Denver', 'America/New_York', 'America/Los_Angeles'];
 
 const blankAgency = {
   business_name: '', contact_email: '', instagram: '',
@@ -53,29 +55,33 @@ function AgentTypeRow({ row, onSave, onDelete }) {
       <td>{row.description}</td>
       <td className="text-end">
         <div className="d-flex gap-2 justify-content-end">
-          <button
-            type="button"
-            className="btn btn-icon btn-light-primary"
-            style={{ width: 36, height: 36 }}
-            title="Edit"
-            onClick={() => setEditing(true)}
-          >
-            <i className="ki-duotone ki-pencil fs-4"><span className="path1" /><span className="path2" /></i>
-          </button>
+          {onSave && (
+            <button
+              type="button"
+              className="btn btn-icon btn-light-primary"
+              style={{ width: 36, height: 36 }}
+              title="Edit"
+              onClick={() => setEditing(true)}
+            >
+              <i className="ki-duotone ki-pencil fs-4"><span className="path1" /><span className="path2" /></i>
+            </button>
+          )}
           <ConfirmDialog
             open={confirmOpen}
             onConfirm={() => { setConfirmOpen(false); onDelete(row.id); }}
             onCancel={() => setConfirmOpen(false)}
           />
-          <button
-            type="button"
-            className="btn btn-icon btn-light-danger"
-            style={{ width: 36, height: 36 }}
-            title="Delete"
-            onClick={() => setConfirmOpen(true)}
-          >
-            <i className="ki-duotone ki-trash fs-4"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
-          </button>
+          {onDelete && (
+            <button
+              type="button"
+              className="btn btn-icon btn-light-danger"
+              style={{ width: 36, height: 36 }}
+              title="Delete"
+              onClick={() => setConfirmOpen(true)}
+            >
+              <i className="ki-duotone ki-trash fs-4"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
+            </button>
+          )}
         </div>
       </td>
     </tr>
@@ -135,13 +141,13 @@ function AddTypeRow({ type, onAdd }) {
 
 // ─── main ─────────────────────────────────────────────────────────────────────
 export default function Settings() {
+  const { authHeader } = useAuth();
   const [tab, setTab] = useState(TABS[0]);
 
   // agency details
   const [agency, setAgency] = useState(blankAgency);
   const [agencyOriginal, setAgencyOriginal] = useState(blankAgency);
   const [agencySaving, setAgencySaving] = useState(false);
-  const [agencyMsg, setAgencyMsg] = useState('');
 
   // agent types
   const [divisions, setDivisions] = useState([]);
@@ -152,42 +158,44 @@ export default function Settings() {
 
   // ── fetch agency details ──
   useEffect(() => {
-    fetch('/api/agency-details')
+    fetch('/api/agency-details', { headers: authHeader })
       .then((r) => r.json())
-      .then((data) => { setAgency(data); setAgencyOriginal(data); })
+      .then((data) => { if (data && !data.message) { setAgency(data); setAgencyOriginal(data); } })
       .catch(console.error);
-  }, []);
+  }, [authHeader]);
 
   // ── fetch photographer styles ──
   useEffect(() => {
-    fetch('/api/photographer-styles')
-      .then((r) => r.json()).then(setPhotoStyles).catch(console.error);
-  }, []);
+    fetch('/api/photographer-styles', { headers: authHeader })
+      .then((r) => r.json())
+      .then((data) => Array.isArray(data) && setPhotoStyles(data))
+      .catch(console.error);
+  }, [authHeader]);
 
   // ── fetch agent types ──
   useEffect(() => {
-    fetch('/api/agent-types?type=divisions')
-      .then((r) => r.json()).then(setDivisions).catch(console.error);
-    fetch('/api/agent-types?type=duties')
-      .then((r) => r.json()).then(setDuties).catch(console.error);
-  }, []);
+    fetch('/api/agent-types?type=divisions', { headers: authHeader })
+      .then((r) => r.json()).then((data) => Array.isArray(data) && setDivisions(data)).catch(console.error);
+    fetch('/api/agent-types?type=duties', { headers: authHeader })
+      .then((r) => r.json()).then((data) => Array.isArray(data) && setDuties(data)).catch(console.error);
+  }, [authHeader]);
 
   // ── save agency details ──
   async function saveAgency() {
     setAgencySaving(true);
-    setAgencyMsg('');
     try {
       const res = await fetch('/api/agency-details', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
         body: JSON.stringify(agency),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to save settings.');
       setAgency(data);
       setAgencyOriginal(data);
-      setAgencyMsg('Saved successfully.');
-    } catch {
-      setAgencyMsg('Failed to save.');
+      toasts.settings.saved();
+    } catch (err) {
+      toasts.settings.error(err.message || 'Failed to save settings.');
     } finally {
       setAgencySaving(false);
     }
@@ -195,57 +203,111 @@ export default function Settings() {
 
   // ── agent type CRUD ──
   async function addType(payload) {
-    const res = await fetch('/api/agent-types', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const row = await res.json();
-    if (payload.type === 'divisions') setDivisions((d) => [...d, row]);
-    else setDuties((d) => [...d, row]);
+    try {
+      const res = await fetch('/api/agent-types', {
+        method: 'POST',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const row = await res.json();
+      if (!res.ok) throw new Error(row.message || 'Failed to add type.');
+      if (payload.type === 'divisions') {
+        setDivisions((d) => [...d, row]);
+        toasts.settings.division.saved(false);
+      } else {
+        setDuties((d) => [...d, row]);
+        toasts.settings.duty.saved(false);
+      }
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   async function saveType(id, payload) {
-    const res = await fetch(`/api/agent-types/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const row = await res.json();
-    setDivisions((d) => d.map((x) => (x.id === id ? row : x)));
-    setDuties((d) => d.map((x) => (x.id === id ? row : x)));
+    try {
+      const res = await fetch(`/api/agent-types/${id}`, {
+        method: 'PUT',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const row = await res.json();
+      if (!res.ok) throw new Error(row.message || 'Failed to update type.');
+      setDivisions((d) => d.map((x) => (x.id === id ? row : x)));
+      setDuties((d) => d.map((x) => (x.id === id ? row : x)));
+      if (row.type === 'divisions') {
+        toasts.settings.division.updated();
+      } else if (row.type === 'duties') {
+        toasts.settings.duty.updated();
+      } else {
+        toasts.settings.updated();
+      }
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   async function deleteType(id) {
-    await fetch(`/api/agent-types/${id}`, { method: 'DELETE' });
-    setDivisions((d) => d.filter((x) => x.id !== id));
-    setDuties((d) => d.filter((x) => x.id !== id));
+    const isDivision = divisions.some((x) => x.id === id);
+    const isDuty = duties.some((x) => x.id === id);
+    try {
+      const res = await fetch(`/api/agent-types/${id}`, { method: 'DELETE', headers: authHeader });
+      if (!res.ok) throw new Error('Failed to delete type.');
+      setDivisions((d) => d.filter((x) => x.id !== id));
+      setDuties((d) => d.filter((x) => x.id !== id));
+      if (isDivision) {
+        toasts.settings.division.deleted();
+      } else if (isDuty) {
+        toasts.settings.duty.deleted();
+      } else {
+        toasts.settings.deleted();
+      }
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   // ── photographer style CRUD ──
   async function addPhotoStyle(payload) {
-    const res = await fetch('/api/photographer-styles', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const row = await res.json();
-    setPhotoStyles((s) => [...s, row]);
+    try {
+      const res = await fetch('/api/photographer-styles', {
+        method: 'POST',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const row = await res.json();
+      if (!res.ok) throw new Error(row.message || 'Failed to add style.');
+      setPhotoStyles((s) => [...s, row]);
+      toasts.settings.style.saved(false);
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   async function savePhotoStyle(id, payload) {
-    const res = await fetch(`/api/photographer-styles/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const row = await res.json();
-    setPhotoStyles((s) => s.map((x) => (x.id === id ? row : x)));
+    try {
+      const res = await fetch(`/api/photographer-styles/${id}`, {
+        method: 'PUT',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const row = await res.json();
+      if (!res.ok) throw new Error(row.message || 'Failed to update style.');
+      setPhotoStyles((s) => s.map((x) => (x.id === id ? row : x)));
+      toasts.settings.style.updated();
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   async function deletePhotoStyle(id) {
-    await fetch(`/api/photographer-styles/${id}`, { method: 'DELETE' });
-    setPhotoStyles((s) => s.filter((x) => x.id !== id));
+    try {
+      const res = await fetch(`/api/photographer-styles/${id}`, { method: 'DELETE', headers: authHeader });
+      if (!res.ok) throw new Error('Failed to delete style.');
+      setPhotoStyles((s) => s.filter((x) => x.id !== id));
+      toasts.settings.style.deleted();
+    } catch (err) {
+      toasts.settings.error(err.message);
+    }
   }
 
   return (
@@ -306,15 +368,10 @@ export default function Settings() {
               </div>
               <div className="col-12">
                 <label className="form-label fw-semibold">Address</label>
-                <textarea className="form-control" rows={3} value={agency.address}
+                <textarea className="form-control" rows={5} value={agency.address}
                   onChange={(e) => setAgency((a) => ({ ...a, address: e.target.value }))} />
               </div>
             </div>
-            {agencyMsg && (
-              <div className={`alert py-2 mb-4 ${agencyMsg.includes('Failed') ? 'alert-danger' : 'alert-success'}`}>
-                {agencyMsg}
-              </div>
-            )}
             <div className="d-flex gap-2">
               <button type="button" className="btn btn-primary" onClick={saveAgency} disabled={agencySaving}>
                 {agencySaving ? 'Saving…' : 'Save changes'}

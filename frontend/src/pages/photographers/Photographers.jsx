@@ -6,10 +6,12 @@ import Badge from '../../components/common/Badge';
 import Avatar from '../../components/common/Avatar';
 import AddPhotographerModal from './AddPhotographerModal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import { useAuth } from '../../context/AuthContext';
 
 const TYPE_LABEL = { represented: 'Represented', out_of_town: 'Out of town' };
 
 export default function Photographers() {
+  const { can, authHeader } = useAuth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -19,7 +21,8 @@ export default function Photographers() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    fetch('/api/photographers')
+    fetch('/api/photographers', { headers: authHeader })
+
       .then((r) => r.json())
       .then(setRows)
       .catch(console.error)
@@ -27,21 +30,21 @@ export default function Photographers() {
   }, []);
 
   async function handleAdd(formData) {
-    const res = await fetch('/api/photographers', { method: 'POST', body: formData });
+    const res = await fetch('/api/photographers', { method: 'POST', headers: authHeader, body: formData });
     const row = await res.json();
     setRows((r) => [row, ...r]);
     setAddOpen(false);
   }
 
   async function handleEdit(formData) {
-    const res = await fetch(`/api/photographers/${editPhotographer.id}`, { method: 'PUT', body: formData });
+    const res = await fetch(`/api/photographers/${editPhotographer.id}`, { method: 'PUT', headers: authHeader, body: formData });
     const updated = await res.json();
     setRows((r) => r.map((x) => (x.id === updated.id ? updated : x)));
     setEditPhotographer(null);
   }
 
   async function handleDelete(id) {
-    await fetch(`/api/photographers/${id}`, { method: 'DELETE' });
+    await fetch(`/api/photographers/${id}`, { method: 'DELETE', headers: authHeader });
     setRows((r) => r.filter((x) => x.id !== id));
     toasts.photographer.deleted();
   }
@@ -52,9 +55,11 @@ export default function Photographers() {
         title="Photographers & Packages"
         description="No in-app calendar. Talent select a photographer; the assigned agent is notified and books through Calendly and QuickBooks."
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
-            + Add photographer
-          </button>
+          can('photographers', 'can_create') && (
+            <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
+              + Add photographer
+            </button>
+          )
         }
       />
 
@@ -91,24 +96,28 @@ export default function Photographers() {
                   <div className="mt-auto pt-3 border-top border-secondary border-opacity-25 d-flex align-items-center justify-content-between">
                     <span className="fs-8 text-muted">{p.instagram ? `@${p.instagram}` : '—'}</span>
                     <div className="d-flex gap-2">
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-light-primary"
-                        style={{ width: 32, height: 32 }}
-                        title="Edit"
-                        onClick={() => setEditPhotographer(p)}
-                      >
-                        <i className="ki-duotone ki-pencil fs-5"><span className="path1" /><span className="path2" /></i>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-light-danger"
-                        style={{ width: 32, height: 32 }}
-                        title="Delete"
-                        onClick={() => setConfirmId(p.id)}
-                      >
-                        <i className="ki-duotone ki-trash fs-5"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
-                      </button>
+                      {can('photographers', 'can_update') && (
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-light-primary"
+                          style={{ width: 32, height: 32 }}
+                          title="Edit"
+                          onClick={() => setEditPhotographer(p)}
+                        >
+                          <i className="ki-duotone ki-pencil fs-5"><span className="path1" /><span className="path2" /></i>
+                        </button>
+                      )}
+                      {can('photographers', 'can_delete') && (
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-light-danger"
+                          style={{ width: 32, height: 32 }}
+                          title="Delete"
+                          onClick={() => setConfirmId(p.id)}
+                        >
+                          <i className="ki-duotone ki-trash fs-5"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

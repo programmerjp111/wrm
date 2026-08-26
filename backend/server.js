@@ -13,23 +13,42 @@ app.use(express.json());
 app.use('/storage', express.static(path.join(__dirname, 'storage')));
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.use('/api/auth', require('./routes/auth'));
 app.use('/api/agency-details', require('./routes/agencyDetails'));
 app.use('/api/agent-types', require('./routes/agentTypes'));
 app.use('/api/agents', require('./routes/agents'));
 app.use('/api/photographer-styles', require('./routes/photographerStyles'));
 app.use('/api/photographers', require('./routes/photographers'));
 app.use('/api/photographers/:photographerId/packages', require('./routes/photographerPackages'));
+app.use('/api/photographers/:photographerId/gallery', require('./routes/photographerGallery'));
 app.use('/api/documents', require('./routes/documents'));
 app.use('/api/workflows', require('./routes/workflows'));
 app.use('/api/workflows/:workflowId/phases', require('./routes/phases'));
 app.use('/api/phases/:phaseId/stages', require('./routes/stages'));
 app.use('/api/email-templates', require('./routes/emailTemplates'));
+app.use('/api/profile', require('./routes/profile'));
+
+
 
 const PORT = process.env.PORT || 5000;
 
 sequelize.authenticate()
   .then(() => {
     console.log('DB connected');
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    const server = app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        console.warn(`Port ${PORT} is already in use. Freeing port ${PORT} and restarting...`);
+        const { exec } = require('child_process');
+        exec(`fuser -k ${PORT}/tcp || kill -9 $(lsof -t -i:${PORT})`, (execErr) => {
+          setTimeout(() => {
+            server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+          }, 500);
+        });
+      } else {
+        console.error('Server error:', err);
+      }
+    });
   })
   .catch((err) => console.error('DB connection failed:', err));

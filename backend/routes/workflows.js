@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const Workflow = require('../models/Workflow');
 
+// GET /api/workflows
 router.get('/', async (req, res) => {
   try {
     const rows = await Workflow.findAll({ order: [['id', 'ASC']] });
@@ -10,6 +11,7 @@ router.get('/', async (req, res) => {
   }
 });
 
+// GET /api/workflows/:id
 router.get('/:id', async (req, res) => {
   try {
     const row = await Workflow.findByPk(req.params.id);
@@ -20,6 +22,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+// POST /api/workflows
 router.post('/', async (req, res) => {
   try {
     const { name, description, status } = req.body;
@@ -30,6 +33,7 @@ router.post('/', async (req, res) => {
   }
 });
 
+// PUT /api/workflows/:id
 router.put('/:id', async (req, res) => {
   try {
     const row = await Workflow.findByPk(req.params.id);
@@ -42,6 +46,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
+// DELETE /api/workflows/:id
 router.delete('/:id', async (req, res) => {
   try {
     const row = await Workflow.findByPk(req.params.id);

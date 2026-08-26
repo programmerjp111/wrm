@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import Modal from '../../components/modals/Modal';
 
-export default function SendTestEmailModal({ open, onClose, templateId }) {
+export default function SendTestEmailModal({ open, onClose, templateId, currentSubject, currentBody }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (!open) { setEmail(''); setError(''); setSuccess(false); }
+    if (!open) {
+      setEmail('');
+      setError('');
+      setSuccess(false);
+    }
   }, [open]);
 
   async function handleSend() {
@@ -16,10 +20,14 @@ export default function SendTestEmailModal({ open, onClose, templateId }) {
     setSending(true);
     setError('');
     try {
-      const res = await fetch(`/api/email-templates/${templateId}/send-test`, {
+      const res = await fetch(`/api/email-templates/${templateId || '0'}/send-test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: email.trim() }),
+        body: JSON.stringify({
+          to: email.trim(),
+          subject: currentSubject,
+          body: currentBody,
+        }),
       });
       const text = await res.text();
       let data;
@@ -58,19 +66,22 @@ export default function SendTestEmailModal({ open, onClose, templateId }) {
           <i className="ki-duotone ki-check-circle fs-3x text-success mb-4 d-block">
             <span className="path1" /><span className="path2" />
           </i>
-          <div className="fw-semibold">Test email sent successfully!</div>
+          <div className="fw-semibold fs-5 text-dark mb-1">Test Email Sent Successfully!</div>
+          <p className="text-muted fs-7">The test email has been dispatched with the Wilhelmina branded design.</p>
         </div>
       ) : (
         <div>
-          <label className="form-label fw-semibold">Send to <span className="text-danger">*</span></label>
-          <input
-            type="email"
-            className={`form-control ${error ? 'is-invalid' : ''}`}
-            placeholder="e.g. you@example.com"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); setError(''); }}
-          />
-          {error && <div className="invalid-feedback d-block">{error}</div>}
+          <div>
+            <label className="form-label fw-semibold">Send to <span className="text-danger">*</span></label>
+            <input
+              type="email"
+              className={`form-control ${error ? 'is-invalid' : ''}`}
+              placeholder="e.g. recipient@example.com"
+              value={email}
+              onChange={(e) => { setEmail(e.target.value); setError(''); }}
+            />
+            {error && <div className="invalid-feedback d-block">{error}</div>}
+          </div>
         </div>
       )}
     </Modal>

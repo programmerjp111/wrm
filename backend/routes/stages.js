@@ -115,7 +115,7 @@ router.patch('/:id/order', async (req, res) => {
   }
 });
 
-// PATCH /api/phases/:phaseId/stages/:id/move  — change phase + sort_order
+// PATCH /api/phases/:phaseId/stages/:id/move — change phase + sort_order
 router.patch('/:id/move', async (req, res) => {
   try {
     const stage = await Stage.findOne({ where: { id: req.params.id, parent_id: null } });

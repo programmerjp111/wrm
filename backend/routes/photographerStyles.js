@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const PhotographerStyle = require('../models/PhotographerStyle');
 
+// GET /api/photographer-styles
 router.get('/', async (req, res) => {
   try {
     const rows = await PhotographerStyle.findAll({ order: [['id', 'ASC']] });
@@ -10,6 +11,7 @@ router.get('/', async (req, res) => {
   }
 });
 
+// POST /api/photographer-styles
 router.post('/', async (req, res) => {
   try {
     const { name, description } = req.body;
@@ -20,6 +22,7 @@ router.post('/', async (req, res) => {
   }
 });
 
+// PUT /api/photographer-styles/:id
 router.put('/:id', async (req, res) => {
   try {
     const row = await PhotographerStyle.findByPk(req.params.id);
@@ -32,6 +35,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
+// DELETE /api/photographer-styles/:id
 router.delete('/:id', async (req, res) => {
   try {
     const row = await PhotographerStyle.findByPk(req.params.id);

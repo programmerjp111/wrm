@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import AdminLayout from '../layouts/AdminLayout';
 import SignIn from '../pages/auth/SignIn';
 import Dashboard from '../pages/dashboard/Dashboard';
@@ -12,7 +13,6 @@ import TalentDetail from '../pages/talent/TalentDetail';
 import Agents from '../pages/agents/Agents';
 import Photographers from '../pages/photographers/Photographers';
 import PhotographerDetail from '../pages/photographers/PhotographerDetail';
-import Resources from '../pages/resources/Resources';
 import Documents from '../pages/resources/Documents';
 import EmailTemplates from '../pages/emails/EmailTemplates';
 import Messages from '../pages/messages/Messages';
@@ -20,19 +20,26 @@ import Announcements from '../pages/announcements/Announcements';
 import Settings from '../pages/settings/Settings';
 import MyProfile from '../pages/profile/MyProfile';
 
+function RequireAuth({ children }) {
+  const { auth } = useAuth();
+  return auth ? children : <Navigate to="/sign-in" replace />;
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/sign-in" element={<SignIn />} />
 
-      <Route path="/" element={<AdminLayout />}>
+      <Route path="/" element={<RequireAuth><AdminLayout /></RequireAuth>}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
+        
         <Route path="workflow" element={<Workflow />} />
         <Route path="workflow/:workflowId" element={<WorkflowEditorProvider />}>
           <Route index element={<PhaseList />} />
           <Route path="stage/:stageId" element={<StageDetail />} />
         </Route>
+
         <Route path="tasks" element={<Tasks />} />
         <Route path="talent" element={<Talents />} />
         <Route path="talent/:id" element={<TalentDetail />} />

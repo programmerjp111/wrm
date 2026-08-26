@@ -15,6 +15,7 @@ const templates = [
   { title: 'Phase 2 continued development', subject: 'Welcome to Phase 2, [firstName]!', body: 'Hi [firstName],\n\nCongratulations on moving to Phase 2. Here is what comes next.', status: 'active' },
   { title: 'Development evaluation follow-up', subject: 'Development evaluation follow-up', body: 'Hi [firstName],\n\nThank you for your continued development. Here is your follow-up.', status: 'active' },
   { title: 'Congratulations — development completed', subject: 'Congratulations, [firstName]!', body: 'Hi [firstName],\n\nCongratulations on completing your development program!', status: 'active' },
+  { title: 'Welcome Agent Account', subject: 'Welcome to Wilhelmina Rocky Mountains - Your Agent Account Details', body: '<p>Dear <strong>[firstName]</strong>,</p><p>Welcome to <strong>Wilhelmina Rocky Mountains</strong>! We are thrilled to have you join our team as an Agent.</p><p>Your agent portal account has been successfully created. Below are your login credentials to access the administrative portal:</p><p style="background-color:#1e1e1e; padding:15px; border-left:4px solid #ffffff; margin:15px 0;"><strong>Portal Login Credentials:</strong><br/><strong>Email:</strong> [email]<br/><strong>Temporary Password:</strong> [password]</p><p>Please log in and update your password under settings after your initial sign in.</p><p>Best regards,<br/><strong>Wilhelmina Rocky Mountains Team</strong></p>', status: 'active' },
 ];
 
 module.exports = {

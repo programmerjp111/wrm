@@ -25,10 +25,7 @@ export default function Agents() {
 
   // ── add ──
   async function handleAdd(formData) {
-    const res = await fetch('/api/agents', {
-      method: 'POST',
-      body: formData,   // FormData — no Content-Type header
-    });
+    const res = await fetch('/api/agents', { method: 'POST', body: formData });
     const agent = await res.json();
     setRows((r) => [agent, ...r]);
     setAddOpen(false);
@@ -36,10 +33,7 @@ export default function Agents() {
 
   // ── edit ──
   async function handleEdit(formData) {
-    const res = await fetch(`/api/agents/${editAgent.id}`, {
-      method: 'PUT',
-      body: formData,
-    });
+    const res = await fetch(`/api/agents/${editAgent.id}`, { method: 'PUT', body: formData });
     const updated = await res.json();
     setRows((r) => r.map((x) => (x.id === updated.id ? updated : x)));
     setEditAgent(null);
@@ -64,6 +58,7 @@ export default function Agents() {
     { key: 'division', label: 'Division', render: (row) => row.division?.name ?? '—' },
     { key: 'duty', label: 'Duty', render: (row) => row.duty?.name ?? '—' },
     { key: 'agency_number', label: 'Agency #', render: (row) => row.agency_number ?? '—' },
+    { key: 'email', label: 'Email', render: (row) => row.email ?? '—' },
     { key: 'phone_number', label: 'Phone', render: (row) => row.phone_number ?? '—' },
     {
       key: 'actions', label: '', render: (row) => (
@@ -119,19 +114,8 @@ export default function Agents() {
         </div>
       </div>
 
-      <AddAgentModal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        onSubmit={handleAdd}
-      />
-
-      <AddAgentModal
-        open={!!editAgent}
-        onClose={() => setEditAgent(null)}
-        onSubmit={handleEdit}
-        agent={editAgent}
-      />
-
+      <AddAgentModal open={addOpen} onClose={() => setAddOpen(false)} onSubmit={handleAdd} />
+      <AddAgentModal open={!!editAgent} onClose={() => setEditAgent(null)} onSubmit={handleEdit} agent={editAgent} />
       <ConfirmDialog
         open={!!confirmId}
         onConfirm={() => { handleDelete(confirmId); setConfirmId(null); }}

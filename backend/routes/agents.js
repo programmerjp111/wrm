@@ -1,9 +1,23 @@
 const router = require('express').Router();
 const path = require('path');
 const fs = require('fs');
+const bcrypt = require('bcryptjs');
+const nodemailer = require('nodemailer');
 const User = require('../models/User');
 const AgentType = require('../models/AgentType');
 const multer = require('../config/multer');
+const { wrapEmailHtml } = require('../utils/wrapEmailHtml');
+
+const mailer = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT),
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+});
+
+function randomPassword(len = 10) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#!';
+  return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
 
 // wire associations
 User.belongsTo(AgentType, { as: 'division', foreignKey: 'division_id' });
@@ -11,7 +25,7 @@ User.belongsTo(AgentType, { as: 'duty', foreignKey: 'duty_id' });
 
 const include = [
   { model: AgentType, as: 'division', attributes: ['id', 'name'] },
-  { model: AgentType, as: 'duty',     attributes: ['id', 'name'] },
+  { model: AgentType, as: 'duty', attributes: ['id', 'name'] },
 ];
 
 function formatRow(req, row) {
@@ -21,7 +35,7 @@ function formatRow(req, row) {
   };
 }
 
-// GET /api/agents  (only type=agent rows)
+// GET /api/agents (only type=agent rows)
 router.get('/', async (req, res) => {
   try {
     const rows = await User.findAll({
@@ -39,13 +53,18 @@ router.get('/', async (req, res) => {
 router.post('/', multer.single('profile_photo'), async (req, res) => {
   try {
     const { first_name, last_name, division_id, duty_id,
-            agency_number, phone_number, instagram, tiktok, bio } = req.body;
+      agency_number, phone_number, email, instagram, tiktok, bio } = req.body;
+
+    const plainPassword = randomPassword();
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
     const user = await User.create({
       type: 'agent',
       first_name, last_name,
       division_id: division_id || null, duty_id: duty_id || null,
       agency_number: agency_number || null, phone_number: phone_number || null,
+      email: email || null,
+      password: hashedPassword,
       instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
       profile_photo: null,
     });
@@ -60,6 +79,44 @@ router.post('/', multer.single('profile_photo'), async (req, res) => {
     }
 
     const full = await User.findByPk(user.id, { include });
+
+    // send welcome email if email provided
+    if (email) {
+      const EmailTemplate = require('../models/EmailTemplate');
+      let templateBody = ``;
+      let emailSubject = '';
+
+      try {
+        const tmpl = await EmailTemplate.findOne({ where: { title: tmpl.title } });
+        if (tmpl) {
+          if (tmpl.subject) {
+            emailSubject = tmpl.subject
+              .replace(/\[firstName\]/gi, first_name)
+              .replace(/\[lastName\]/gi, last_name || '')
+              .replace(/\[email\]/gi, email);
+          }
+          if (tmpl.body) {
+            templateBody = tmpl.body
+              .replace(/\[firstName\]/gi, first_name)
+              .replace(/\[lastName\]/gi, last_name || '')
+              .replace(/\[email\]/gi, email)
+              .replace(/\[password\]/gi, plainPassword);
+          }
+        }
+      } catch (e) {
+        // ignore
+      }
+
+      const { html, attachments } = await wrapEmailHtml(templateBody);
+      mailer.sendMail({
+        from: `${process.env.SMTP_FROM || process.env.SMTP_USER} <${process.env.SMTP_USER}>`,
+        to: email,
+        subject: emailSubject,
+        html,
+        attachments,
+      }).catch((err) => console.error('Email error:', err));
+    }
+
     res.status(201).json(formatRow(req, full));
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -73,7 +130,7 @@ router.put('/:id', multer.single('profile_photo'), async (req, res) => {
     if (!user) return res.status(404).json({ message: 'Not found' });
 
     const { first_name, last_name, division_id, duty_id,
-            agency_number, phone_number, instagram, tiktok, bio } = req.body;
+      agency_number, phone_number, email, instagram, tiktok, bio } = req.body;
 
     let profile_photo = user.profile_photo;
 
@@ -90,6 +147,7 @@ router.put('/:id', multer.single('profile_photo'), async (req, res) => {
       first_name, last_name, profile_photo,
       division_id: division_id || null, duty_id: duty_id || null,
       agency_number: agency_number || null, phone_number: phone_number || null,
+      email: email || null,
       instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
     });
 

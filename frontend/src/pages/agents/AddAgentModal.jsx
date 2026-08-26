@@ -5,11 +5,11 @@ import Modal from '../../components/modals/Modal';
 
 const blankForm = {
   firstName: '', lastName: '', division_id: '', duty_id: '',
-  agencyNumber: '', phone: '', bio: '', instagram: '', tiktok: '',
+  agencyNumber: '', phone: '', email: '', bio: '', instagram: '', tiktok: '',
 };
 
 const blankErrors = {
-  firstName: '', lastName: '', division_id: '', duty_id: '', photo: '',
+  firstName: '', lastName: '', division_id: '', duty_id: '', email: '', photo: '',
 };
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
@@ -48,6 +48,7 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
         duty_id: agent.duty_id ?? '',
         agencyNumber: agent.agency_number ?? '',
         phone: agent.phone_number ?? '',
+        email: agent.email ?? '',
         bio: agent.bio ?? '',
         instagram: agent.instagram ?? '',
         tiktok: agent.tiktok ?? '',
@@ -92,6 +93,7 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
     fd.append('duty_id', form.duty_id);
     fd.append('agency_number', form.agencyNumber.trim());
     fd.append('phone_number', form.phone.trim());
+    fd.append('email', form.email.trim());
     fd.append('bio', form.bio || '');
     fd.append('instagram', cleanHandle(form.instagram));
     fd.append('tiktok', cleanHandle(form.tiktok));
@@ -166,7 +168,7 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
         </div>
 
         <div className="col-md-8">
-          <div className="mb-4">
+          {/* <div className="mb-4">
             <label className="form-label fw-semibold">First name <span className="text-danger">*</span></label>
             <input className={`form-control ${errors.firstName ? 'is-invalid' : ''}`} placeholder="e.g. Holly" value={form.firstName}
               onChange={(e) => update('firstName', e.target.value)} />
@@ -177,8 +179,29 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
             <input className={`form-control ${errors.lastName ? 'is-invalid' : ''}`} placeholder="e.g. Hyatt" value={form.lastName}
               onChange={(e) => update('lastName', e.target.value)} />
             {errors.lastName && <div className="invalid-feedback">{errors.lastName}</div>}
+          </div> */}
+          <div className="row g-4 mb-4">
+            <div className="col-md-6">
+              <label className="form-label fw-semibold">First name <span className="text-danger">*</span></label>
+              <input className={`form-control ${errors.firstName ? 'is-invalid' : ''}`} placeholder="e.g. Holly" value={form.firstName}
+                onChange={(e) => update('firstName', e.target.value)} />
+              {errors.firstName && <div className="invalid-feedback">{errors.firstName}</div>}
+            </div>
+            <div className="col-md-6">
+              <label className="form-label fw-semibold">Last name <span className="text-danger">*</span></label>
+              <input className={`form-control ${errors.lastName ? 'is-invalid' : ''}`} placeholder="e.g. Hyatt" value={form.lastName}
+                onChange={(e) => update('lastName', e.target.value)} />
+              {errors.lastName && <div className="invalid-feedback">{errors.lastName}</div>}
+            </div>
+          </div>
+          <div>
+            <label className="form-label fw-semibold">Email</label>
+            <input type="email" className={`form-control ${errors.email ? 'is-invalid' : ''}`} placeholder="e.g. agent@agency.com" value={form.email}
+              onChange={(e) => update('email', e.target.value)} />
+            {errors.email && <div className="invalid-feedback">{errors.email}</div>}
           </div>
         </div>
+
       </div>
 
       <div className="row g-4 mb-4">

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { toasts } from '../../utils/toasts';
 import PageHeader from '../../components/common/PageHeader';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import { useAuth } from '../../context/AuthContext';
 
 function formatSize(bytes) {
   if (!bytes) return '—';
@@ -51,6 +52,10 @@ function RenameInput({ value, onDone }) {
 }
 
 export default function Documents() {
+  const { auth, can, authHeader } = useAuth();
+  const userId = auth?.user?.id;
+
+
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [path, setPath] = useState([]);           // [{id, name}]
@@ -68,7 +73,7 @@ export default function Documents() {
     setLoading(true);
     try {
       const qs = parentId != null ? `?parent_id=${parentId}` : '';
-      const res = await fetch(`/api/documents${qs}`);
+      const res = await fetch(`/api/documents${qs}`, { headers: authHeader });
       setItems(await res.json());
     } finally {
       setLoading(false);
@@ -95,7 +100,7 @@ export default function Documents() {
     body.append('name', name);
     body.append('type', 'folder');
     if (currentParentId != null) body.append('parent_id', currentParentId);
-    await fetch('/api/documents', { method: 'POST', body });
+    await fetch('/api/documents', { method: 'POST', body, headers: authHeader });
     setNewFolderMode(false);
     setNewFolderName('');
     load(currentParentId);
@@ -113,7 +118,7 @@ export default function Documents() {
         body.append('type', 'file');
         body.append('file', file);
         if (currentParentId != null) body.append('parent_id', currentParentId);
-        const res = await fetch(`/api/documents${currentParentId != null ? `?parent_id=${currentParentId}` : ''}`, { method: 'POST', body });
+        const res = await fetch(`/api/documents${currentParentId != null ? `?parent_id=${currentParentId}` : ''}`, { method: 'POST', body, headers: authHeader });
         if (!res.ok) {
           const text = await res.text();
           let msg; try { msg = JSON.parse(text).error; } catch { msg = 'Upload failed'; }
@@ -135,7 +140,7 @@ export default function Documents() {
       const body = new FormData();
       body.append('name', file.name);
       body.append('file', file);
-      const res = await fetch(`/api/documents/${replaceIdRef.current}/replace`, { method: 'PUT', body });
+      const res = await fetch(`/api/documents/${replaceIdRef.current}/replace`, { method: 'PUT', body, headers: authHeader });
       if (!res.ok) {
         const text = await res.text();
         let msg; try { msg = JSON.parse(text).error; } catch { msg = 'Upload failed'; }
@@ -159,7 +164,7 @@ export default function Documents() {
     setRenaming(null);
     await fetch(`/api/documents/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),
     });
     load(currentParentId);
@@ -167,7 +172,7 @@ export default function Documents() {
   }
 
   async function deleteNode(id) {
-    await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+    await fetch(`/api/documents/${id}`, { method: 'DELETE', headers: authHeader });
     toasts.document.deleted();
     // if we deleted a folder we're inside, pop back
     if (path.some((p) => p.id === id)) {
@@ -184,18 +189,22 @@ export default function Documents() {
         description="Agency-wide resource library — decks, guides and signed documents."
         actions={
           <div className="d-flex gap-2">
-            <button
-              type="button"
-              className="btn btn-light-primary"
-              onClick={() => { setNewFolderMode(true); setNewFolderName(''); }}
-            >
-              <i className="ki-duotone ki-folder-add fs-4 me-1"><span className="path1" /><span className="path2" /></i>
-              New Folder
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => uploadRef.current?.click()}>
-              <i className="ki-duotone ki-cloud-add fs-4 me-1"><span className="path1" /><span className="path2" /></i>
-              Upload File
-            </button>
+            {can('documents', 'can_create') && (
+              <button
+                type="button"
+                className="btn btn-light-primary"
+                onClick={() => { setNewFolderMode(true); setNewFolderName(''); }}
+              >
+                <i className="ki-duotone ki-folder-add fs-4 me-1"><span className="path1" /><span className="path2" /></i>
+                New Folder
+              </button>
+            )}
+            {can('documents', 'can_create') && (
+              <button type="button" className="btn btn-primary" onClick={() => uploadRef.current?.click()}>
+                <i className="ki-duotone ki-cloud-add fs-4 me-1"><span className="path1" /><span className="path2" /></i>
+                Upload File
+              </button>
+            )}
           </div>
         }
       />
@@ -268,8 +277,8 @@ export default function Documents() {
                     )}
                   </div>
                   <div className="d-flex gap-1" onClick={(e) => e.stopPropagation()}>
-                    <ActionBtn icon="ki-pencil" title="Rename" onClick={() => setRenaming(f.id)} />
-                    <ActionBtn icon="ki-trash" title="Delete" tone="danger" onClick={() => setConfirmId(f.id)} />
+                    {can('documents', 'can_update') && <ActionBtn icon="ki-pencil" title="Rename" onClick={() => setRenaming(f.id)} />}
+                    {can('documents', 'can_delete') && <ActionBtn icon="ki-trash" title="Delete" tone="danger" onClick={() => setConfirmId(f.id)} />}
                   </div>
                 </div>
               </div>
@@ -311,8 +320,8 @@ export default function Documents() {
                     <td className="text-muted">{formatSize(f.size)}</td>
                     <td className="pe-6">
                       <div className="d-flex gap-1 justify-content-end">
-                        <ActionBtn icon="ki-cloud-add" title="Replace file" onClick={() => triggerReplace(f.id)} />
-                        <ActionBtn icon="ki-trash" title="Delete" tone="danger" onClick={() => setConfirmId(f.id)} />
+                        {can('documents', 'can_update') && <ActionBtn icon="ki-cloud-add" title="Replace file" onClick={() => triggerReplace(f.id)} />}
+                        {can('documents', 'can_delete') && <ActionBtn icon="ki-trash" title="Delete" tone="danger" onClick={() => setConfirmId(f.id)} />}
                       </div>
                     </td>
                   </tr>

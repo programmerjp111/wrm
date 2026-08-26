@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { pageTitles } from '../../routes/navConfig';
-import { currentUser } from '../../mock/currentUser';
+import { useAuth } from '../../context/AuthContext';
 import Avatar from '../common/Avatar';
 import Icon from '../common/Icon';
 import ChangePasswordModal from '../modals/ChangePasswordModal';
@@ -15,8 +15,13 @@ export default function Header({ onToggleSidebar }) {
     || Object.entries(pageTitles).find(([path]) => location.pathname.startsWith(`${path}/`))?.[1]
     || 'Dashboard';
 
+  const { auth, logout } = useAuth();
+  const user = auth?.user;
+  const fullName = user ? `${user.first_name} ${user.last_name}` : '';
+
   function handleLogout() {
     setMenuOpen(false);
+    logout();
     navigate('/sign-in');
   }
 
@@ -59,7 +64,7 @@ export default function Header({ onToggleSidebar }) {
               onClick={() => setMenuOpen((v) => !v)}
               role="button"
             >
-              <Avatar name={currentUser.name} src={currentUser.avatar} size={35} />
+              <Avatar name={fullName} src={user?.profile_photo_url} size={35} />
             </div>
 
             {menuOpen && (
@@ -70,10 +75,10 @@ export default function Header({ onToggleSidebar }) {
                 >
                   <div className="menu-item px-3">
                     <div className="menu-content d-flex align-items-center px-3">
-                      <Avatar name={currentUser.name} src={currentUser.avatar} size={40} className="me-3" />
+                      <Avatar name={fullName} src={user?.profile_photo_url} size={40} className="me-3" />
                       <div className="d-flex flex-column">
-                        <span className="fw-bold">{currentUser.name}</span>
-                        <span className="fw-semibold text-muted fs-8">{currentUser.email}</span>
+                        <span className="fw-bold">{fullName}</span>
+                        <span className="fw-semibold text-muted fs-8">{user?.email}</span>
                       </div>
                     </div>
                   </div>

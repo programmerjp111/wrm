@@ -1,3 +1,7 @@
+export function pathToModuleKey(to) {
+  return to.replace(/^\//, '').replace(/-/g, '_');
+}
+
 export const navGroups = [
   {
     label: 'Overview',

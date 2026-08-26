@@ -14,10 +14,7 @@ export default function Workflow() {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const load = () =>
-    fetch('/api/workflows')
-      .then((r) => r.json())
-      .then(setWorkflows)
-      .catch(console.error);
+    fetch('/api/workflows').then((r) => r.json()).then(setWorkflows).catch(console.error);
 
   useEffect(() => { load(); }, []);
 

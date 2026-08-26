@@ -74,32 +74,41 @@
   border-bottom: 1px solid #e4e6ef !important;
 }
 
-.wrm-rich-editor {
-  background-color: #ffffff;
-  border-radius: 0.475rem;
+/* CKEditor 5 renders its balloons and drop-down panels in a wrapper attached to
+   <body>, so their z-index has to clear the Bootstrap modal (1055) the editor
+   usually sits in. `html:root` outranks CKEditor's own `:root` defaults
+   regardless of which stylesheet the bundler emits last. */
+html:root {
+  --ck-z-default: 1100;
+  --ck-z-panel: calc(var(--ck-z-default) + 999);
+  --ck-z-dialog: calc(var(--ck-z-default) + 9999);
 }
 
-.wrm-rich-editor .ql-toolbar.ql-snow {
+.wrm-rich-editor .ck.ck-toolbar {
   border-color: var(--bs-gray-300);
-  border-top-left-radius: 0.475rem;
-  border-top-right-radius: 0.475rem;
 }
 
-.wrm-rich-editor .ql-container.ql-snow {
+.wrm-rich-editor .ck.ck-editor__editable {
   border-color: var(--bs-gray-300);
-  border-bottom-left-radius: 0.475rem;
-  border-bottom-right-radius: 0.475rem;
   font-family: inherit;
-  font-size: 1.1rem;
 }
 
-.wrm-rich-editor .ql-editor {
-  min-height: 112px;
-  max-height: 220px;
-  overflow-y: auto;
+.wrm-rich-editor .ck.ck-editor__editable_inline {
+  min-height: var(--wrm-rich-editor-min-height, 280px);
 }
 
-.wrm-rich-editor .ql-editor.ql-blank::before {
-  color: var(--bs-gray-500);
-  font-style: normal;
+/* Paragraph spacing has to match the sent email, which wraps the body with
+   `margin: 0; line-height: 1.6` (see backend/utils/wrapEmailHtml.js). Bootstrap's
+   1rem bottom margin on <p> would otherwise make the editor and the email differ. */
+.wrm-rich-editor .ck-content p {
+  margin: 0;
+  padding: 0;
+  line-height: 1.6;
 }
+
+/* Hide CKEditor 'Powered by' attribution logo */
+.ck-powered-by,
+.ck-powered-by-balloon {
+  display: none !important;
+}
+
