@@ -501,6 +501,7 @@ export default function StageDetail() {
         open={!!stepModal}
         mode={stepModal?.mode}
         initial={stepModal?.step}
+        stageName={stage.name}
         onClose={() => setStepModal(null)}
         onSubmit={handleSaveStep}
       />
@@ -509,6 +510,8 @@ export default function StageDetail() {
         open={!!ruleModal}
         mode={ruleModal?.mode}
         initial={ruleModal?.rule}
+        stageName={stage.name}
+        phases={phases}
         onClose={() => setRuleModal(null)}
         onSubmit={handleSaveRule}
       />

@@ -6,6 +6,7 @@ import Avatar from '../../components/common/Avatar';
 import Badge from '../../components/common/Badge';
 import AddAgentModal from './AddAgentModal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import CalendlyEmbed from '../../components/calendly/CalendlyEmbed';
 
 export default function Agents() {
   const [rows, setRows] = useState([]);
@@ -113,6 +114,9 @@ export default function Agents() {
           )}
         </div>
       </div>
+
+      {/* Calendly Inline Widget */}
+      <CalendlyEmbed url="https://calendly.com/testuserdd123" />
 
       <AddAgentModal open={addOpen} onClose={() => setAddOpen(false)} onSubmit={handleAdd} />
       <AddAgentModal open={!!editAgent} onClose={() => setEditAgent(null)} onSubmit={handleEdit} agent={editAgent} />

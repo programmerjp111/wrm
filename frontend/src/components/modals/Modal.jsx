@@ -1,5 +1,24 @@
-export default function Modal({ open, onClose, title, children, footer, width = 650, drawer = false, disableClose = false }) {
+import { useEffect } from 'react';
+
+export default function Modal({ open, onClose, title, children, footer, width = 650, drawer = false, disableClose = false, zIndex, backdropZIndex, bodyClassName }) {
+  useEffect(() => {
+    if (open) {
+      document.body.style.overflow = 'hidden';
+      document.body.classList.add('modal-open');
+    } else {
+      document.body.style.overflow = '';
+      document.body.classList.remove('modal-open');
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.classList.remove('modal-open');
+    };
+  }, [open]);
+
   if (!open) return null;
+
+  const modalZIndex = zIndex || (drawer ? 1055 : 1050);
+  const bgZIndex = backdropZIndex || (drawer ? 1050 : 1040);
 
   if (drawer) {
     return (
@@ -7,7 +26,7 @@ export default function Modal({ open, onClose, title, children, footer, width = 
         <div
           style={{
             position: 'fixed', top: 0, right: 0, bottom: 0,
-            width, maxWidth: '100vw', zIndex: 1055,
+            width, maxWidth: '100vw', zIndex: modalZIndex,
             display: 'flex', flexDirection: 'column',
             background: '#fff', boxShadow: '-4px 0 24px rgba(0,0,0,0.12)',
             animation: 'wrmDrawerIn 0.25s ease',
@@ -22,17 +41,17 @@ export default function Modal({ open, onClose, title, children, footer, width = 
               <i className="ki-duotone ki-cross fs-1"><span className="path1"></span><span className="path2"></span></i>
             </div>
           </div>
-          <div className="modal-body px-7 py-8" style={{ overflowY: 'auto', flex: 1 }}>{children}</div>
+          <div className={`modal-body ${bodyClassName || 'px-7 py-8'}`} style={{ overflowY: 'auto', flex: 1 }}>{children}</div>
           {footer && <div className="modal-footer px-7 py-5" style={{ borderTop: '1px solid #e9ecef', gap: '12px' }}>{footer}</div>}
         </div>
-        <div className="modal-backdrop fade show" onClick={disableClose ? undefined : onClose}></div>
+        <div className="modal-backdrop fade show" style={{ zIndex: bgZIndex }} onClick={disableClose ? undefined : onClose}></div>
       </>
     );
   }
 
   return (
     <>
-      <div className="modal fade show d-block" tabIndex={-1} role="dialog">
+      <div className="modal fade show d-block" tabIndex={-1} role="dialog" style={{ zIndex: modalZIndex }}>
         <div className="modal-dialog modal-dialog-centered" style={{ maxWidth: width }}>
           <div className="modal-content">
             <div className="modal-header">
@@ -49,12 +68,12 @@ export default function Modal({ open, onClose, title, children, footer, width = 
                 </i>
               </div>
             </div>
-            <div className="modal-body px-5 my-7">{children}</div>
+            <div className={`modal-body ${bodyClassName || 'px-5 my-7'}`}>{children}</div>
             {footer && <div className="modal-footer">{footer}</div>}
           </div>
         </div>
       </div>
-      <div className="modal-backdrop fade show" onClick={disableClose ? undefined : onClose}></div>
+      <div className="modal-backdrop fade show" style={{ zIndex: bgZIndex }} onClick={disableClose ? undefined : onClose}></div>
     </>
   );
 }

@@ -27,6 +27,7 @@ app.use('/api/workflows/:workflowId/phases', require('./routes/phases'));
 app.use('/api/phases/:phaseId/stages', require('./routes/stages'));
 app.use('/api/email-templates', require('./routes/emailTemplates'));
 app.use('/api/profile', require('./routes/profile'));
+app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
 
 
 
