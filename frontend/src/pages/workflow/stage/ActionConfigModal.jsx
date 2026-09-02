@@ -183,7 +183,7 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
 
           {/* Checkboxes */}
           <div className="d-flex flex-column gap-2.5 mb-2 pt-3">
-            <div className="form-check m-0 d-flex align-items-center gap-2.5">
+            <div className="form-check m-0 d-flex align-items-center gap-2">
               <input
                 className="form-check-input mt-0"
                 type="checkbox"
@@ -197,18 +197,19 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
                   backgroundColor: visibleToTalent ? '#0066fe' : '#ffffff',
                   borderColor: visibleToTalent ? '#0066fe' : '#d1d5db',
                   borderRadius: '4px',
+                  marginRight: '8px',
                 }}
               />
               <label
-                className="form-check-label text-dark fs-8 cursor-pointer"
+                className="form-check-label text-dark fs-8 cursor-pointer ms-2"
                 htmlFor="visibleToTalent"
                 style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
               >
-                &nbsp;&nbsp;Visible to the talent
+                Visible to the talent
               </label>
             </div>
 
-            <div className="form-check m-0 d-flex align-items-center gap-2.5 pt-2">
+            <div className="form-check m-0 d-flex align-items-center gap-2 pt-2">
               <input
                 className="form-check-input mt-0"
                 type="checkbox"
@@ -222,14 +223,15 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
                   backgroundColor: includeInReports ? '#0066fe' : '#ffffff',
                   borderColor: includeInReports ? '#0066fe' : '#d1d5db',
                   borderRadius: '4px',
+                  marginRight: '8px',
                 }}
               />
               <label
-                className="form-check-label text-dark fs-8 cursor-pointer"
+                className="form-check-label text-dark fs-8 cursor-pointer ms-2"
                 htmlFor="includeInReports"
                 style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
               >
-                &nbsp;&nbsp;Include in reports
+                Include in reports
               </label>
             </div>
           </div>
@@ -281,7 +283,7 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
 
           {/* Checkboxes */}
           <div className="d-flex flex-column gap-2.5 mb-2 pt-3">
-            <div className="form-check m-0 d-flex align-items-center gap-2.5">
+            <div className="form-check m-0 d-flex align-items-center gap-2">
               <input
                 className="form-check-input mt-0"
                 type="checkbox"
@@ -295,18 +297,19 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
                   backgroundColor: keepSubmitted ? '#0066fe' : '#ffffff',
                   borderColor: keepSubmitted ? '#0066fe' : '#d1d5db',
                   borderRadius: '4px',
+                  marginRight: '8px',
                 }}
               />
               <label
-                className="form-check-label text-dark fs-8 cursor-pointer"
+                className="form-check-label text-dark fs-8 cursor-pointer ms-2"
                 htmlFor="keepSubmitted"
                 style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
               >
-                &nbsp;&nbsp;Keep whatever the talent already submitted
+                Keep whatever the talent already submitted
               </label>
             </div>
 
-            <div className="form-check m-0 d-flex align-items-center pt-1 gap-2.5">
+            <div className="form-check m-0 d-flex align-items-center pt-1 gap-2">
               <input
                 className="form-check-input mt-0"
                 type="checkbox"
@@ -320,14 +323,15 @@ export default function ActionConfigModal({ open, action, stepKind, onClose, onS
                   backgroundColor: showAgentReason ? '#0066fe' : '#ffffff',
                   borderColor: showAgentReason ? '#0066fe' : '#d1d5db',
                   borderRadius: '4px',
+                  marginRight: '8px',
                 }}
               />
               <label
-                className="form-check-label text-dark fs-8 cursor-pointer"
+                className="form-check-label text-dark fs-8 cursor-pointer ms-2"
                 htmlFor="showAgentReason"
                 style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
               >
-                &nbsp;&nbsp;Show the agent's reason above the step
+                Show the agent's reason above the step
               </label>
             </div>
           </div>

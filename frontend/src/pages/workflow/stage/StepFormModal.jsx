@@ -20,8 +20,8 @@ export const STEP_TYPES = [
       {
         id: 'out-1',
         title: 'Talent opens it',
-        checked: false,
-        actions: [],
+        checked: true,
+        actions: ['Record a date', 'Open the next step'],
       },
     ],
   },
@@ -65,6 +65,15 @@ export const STEP_TYPES = [
           'Send push notification',
         ],
       },
+      {
+        id: 'out-sign-4',
+        title: 'Second signer required',
+        checked: true,
+        actions: [
+          'Email the guardian a signing link',
+          'Hold the step until every signature is in',
+        ],
+      },
     ],
   },
   {
@@ -73,17 +82,12 @@ export const STEP_TYPES = [
     title: 'Provide Access / Details',
     badge: 'Talent',
     description: 'Credentials or details the agency hands over, as named fields.',
-    defaultTitle: 'Provide Account Credentials',
-    fieldLabel: 'Field Definitions',
-    defaultFieldValue: 'Username, Password, API Key',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Talent submits details',
-        checked: true,
-        actions: ['Record credentials', 'Notify agent'],
-      },
-    ],
+    defaultTitle: 'Portfolio Pad Access',
+    fieldLabel: 'Fields',
+    defaultFieldValue: 'Name · type · value — add as many as needed',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Use these details to log in',
+    defaultOutcomes: [],
   },
   {
     key: 'talent_confirmation',
@@ -101,7 +105,13 @@ export const STEP_TYPES = [
         id: 'out-1',
         title: 'Talent checks the box',
         checked: true,
-        actions: ['Notify the assigned agent to verify'],
+        actions: ['Notify the assigned agent to verify', 'Add an approval task to My to-do'],
+      },
+      {
+        id: 'out-2',
+        title: 'Agent rejects the confirmation',
+        checked: true,
+        actions: ['Send email with the reason', 'Reopen the checkbox'],
       },
     ],
   },
@@ -111,17 +121,12 @@ export const STEP_TYPES = [
     title: 'Calendly',
     badge: 'Talent',
     description: 'Booking link the talent opens to pick a session.',
-    defaultTitle: 'Book Session via Calendly',
-    fieldLabel: 'Calendly Link',
-    defaultFieldValue: 'https://calendly.com/agency/session',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Talent books session',
-        checked: true,
-        actions: ['Record booking', 'Unlock the step below'],
-      },
-    ],
+    defaultTitle: 'Book Your Seminar',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Pick the session that suits you',
+    fieldLabel: 'Link',
+    defaultFieldValue: 'https://calendly.com/...',
+    defaultOutcomes: [],
   },
   {
     key: 'vimeo',
@@ -129,17 +134,12 @@ export const STEP_TYPES = [
     title: 'Vimeo',
     badge: 'Talent',
     description: 'Hosted video the talent watches in the app.',
-    defaultTitle: 'Watch Intro Video',
-    fieldLabel: 'Vimeo Video URL',
-    defaultFieldValue: 'https://vimeo.com/123456789',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Talent finishes video',
-        checked: true,
-        actions: ['Mark video completed', 'Unlock next step'],
-      },
-    ],
+    defaultTitle: 'Watch the Orientation',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Watch the full recording',
+    fieldLabel: 'Link',
+    defaultFieldValue: 'https://vimeo.com/...',
+    defaultOutcomes: [],
   },
   {
     key: 'view_resources',
@@ -147,17 +147,10 @@ export const STEP_TYPES = [
     title: 'View Resources',
     badge: 'Talent',
     description: 'Files or folders the talent can open and keep.',
-    defaultTitle: 'View Included Resources',
-    fieldLabel: 'Resource Collection',
-    defaultFieldValue: 'Welcome Package PDF, Media Kit Folder',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Talent opens resources',
-        checked: true,
-        actions: ['Log access'],
-      },
-    ],
+    defaultTitle: 'Workshop Materials',
+    fieldLabel: 'Files',
+    defaultFieldValue: 'Folder, images, video, PDF',
+    defaultOutcomes: [],
   },
   {
     key: 'upload_files',
@@ -165,15 +158,29 @@ export const STEP_TYPES = [
     title: 'Upload Files',
     badge: 'Talent',
     description: 'A file request with its own counter and review state.',
-    defaultTitle: 'Upload Required Files',
-    fieldLabel: 'Upload Requirements',
-    defaultFieldValue: 'Headshots & Digitals (JPG, PNG max 10MB)',
+    defaultTitle: 'Upload Your Homework',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Follow the guide before shooting',
+    fieldLabel: 'Allowed types',
+    defaultFieldValue: 'Zip · Video · Images · PDF',
     defaultOutcomes: [
       {
         id: 'out-1',
-        title: 'Talent uploads files',
+        title: 'Talent submits',
         checked: true,
-        actions: ['Notify agent', 'Require agent review'],
+        actions: ['Notify the assigned agent', 'Add a review task to My to-do'],
+      },
+      {
+        id: 'out-2',
+        title: 'Agent approves',
+        checked: true,
+        actions: ['Complete the step', 'Open the next step', 'Store files to the profile'],
+      },
+      {
+        id: 'out-3',
+        title: 'Agent declines',
+        checked: true,
+        actions: ['Send the reshoot email', 'Reopen this upload', 'Send push notification'],
       },
     ],
   },
@@ -183,17 +190,12 @@ export const STEP_TYPES = [
     title: 'Complete Quiz',
     badge: 'Talent',
     description: 'Questions the talent answers in the app.',
-    defaultTitle: 'Complete Quiz',
-    fieldLabel: 'Quiz Form ID',
-    defaultFieldValue: 'Orientation Quiz #1',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Talent completes quiz',
-        checked: true,
-        actions: ['Record quiz score', 'Unlock step below'],
-      },
-    ],
+    defaultTitle: 'Workshop Quiz',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Answer after the workshop',
+    fieldLabel: 'Questions',
+    defaultFieldValue: 'Short · Long · Multiple choice · Single choice · True/False · File upload',
+    defaultOutcomes: [],
   },
   // AGENT SIDE
   {
@@ -202,17 +204,10 @@ export const STEP_TYPES = [
     title: 'Assign Agent',
     badge: 'Agent',
     description: 'Puts a named agent on this step and, if needed, the details they must supply.',
-    defaultTitle: 'Assign Responsible Agent',
-    fieldLabel: 'Agent Assignment Details',
-    defaultFieldValue: 'Select primary agency representative',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Agent assigned',
-        checked: true,
-        actions: ['Send assignment alert'],
-      },
-    ],
+    defaultTitle: 'Assign Workshop Agent',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Who runs this session for the talent',
+    defaultOutcomes: [],
   },
   {
     key: 'mark_attendance',
@@ -221,16 +216,11 @@ export const STEP_TYPES = [
     badge: 'Agent',
     description: 'Agent records whether the talent turned up.',
     defaultTitle: 'Mark Attendance',
-    fieldLabel: 'Session / Event Name',
-    defaultFieldValue: 'Welcome Seminar Attendance',
-    defaultOutcomes: [
-      {
-        id: 'out-1',
-        title: 'Attendance marked',
-        checked: true,
-        actions: ['Update attendance log', 'Unlock next step'],
-      },
-    ],
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Record attendance after the session',
+    fieldLabel: 'Outcomes',
+    defaultFieldValue: 'Attend / Not attend — each with its own actions',
+    defaultOutcomes: [],
   },
   {
     key: 'agent_approval',
@@ -238,21 +228,34 @@ export const STEP_TYPES = [
     title: 'Agent Approval',
     badge: 'Agent',
     description: 'Approve or reject submissions.',
-    defaultTitle: 'Agent Review & Approval',
-    fieldLabel: 'Approval Criteria',
-    defaultFieldValue: 'Verify signed documents and photo quality',
+    defaultTitle: 'Approve Workshop Completion',
+    secondFieldLabel: 'Description',
+    defaultSecondFieldValue: 'Confirm the homework is acceptable',
+    fieldLabel: 'Outcomes',
+    defaultFieldValue: 'Approve / Reject — each with its own actions',
     defaultOutcomes: [
       {
         id: 'out-1',
-        title: 'Submission approved',
+        title: 'Approve',
         checked: true,
-        actions: ['Advance to next stage'],
+        actions: [
+          'Record approval date',
+          'Send email "NDA approved"',
+          'Send push notification to the talent',
+          'Store the signed document on the profile',
+          'Complete the stage — the next stage opens automatically',
+        ],
       },
       {
         id: 'out-2',
-        title: 'Submission rejected',
-        checked: false,
-        actions: ['Notify talent for revisions'],
+        title: 'Reject',
+        checked: true,
+        actions: [
+          "Capture the agent's reason (required)",
+          'Send email with the reason',
+          'Send push notification with the reason',
+          'Return the talent to the Sign document step',
+        ],
       },
     ],
   },
@@ -263,6 +266,85 @@ const INITIAL_CONDITIONS = [
   { id: 'cond-2', property: 'Location', operator: 'equals', value: 'Out of town' },
   { id: 'cond-3', property: 'Assigned option', operator: 'is one of', value: 'OOT – online' },
 ];
+
+export const ACTION_OPTIONS_PER_KIND = {
+  view_content: [
+    'Send email', 'Send push notification', 'Notify the assigned agent', 'Add a task to My to-do',
+    'Open the next step', 'Unlock a specific step', 'Reopen a step', 'Complete the stage', 'Open another stage',
+    'Hold the talent in this stage', 'Record a date', 'Store file to the profile', 'Release an option',
+    'Assign an option', 'Trigger a reminder', 'Move to the next phase',
+  ],
+  sign_document: [
+    'Open Dropbox Sign in a browser window',
+    'Return the talent to this stage afterwards',
+    'Store the signed PDF on the profile and in Signed documents',
+    'Notify the assigned agent',
+    'Add an approval task to My to-do',
+    'Unlock the agent approval step',
+    'Reopen this step for the talent',
+    'Send push notification',
+    'Email the guardian a signing link',
+    'Hold the step until every signature is in',
+  ],
+  talent_confirmation: [
+    'Notify the assigned agent to verify',
+    'Add an approval task to My to-do',
+    'Send email with the reason',
+    'Reopen the checkbox',
+  ],
+  upload_files: [
+    'Notify the assigned agent',
+    'Add a review task to My to-do',
+    'Complete the step',
+    'Open the next step',
+    'Store files to the profile',
+    'Send the reshoot email',
+    'Reopen this upload',
+    'Send push notification',
+  ],
+  agent_approval: [
+    'Record approval date',
+    'Send email "NDA approved"',
+    'Send push notification to the talent',
+    'Store the signed document on the profile',
+    'Complete the stage — the next stage opens automatically',
+    "Capture the agent's reason (required)",
+    'Send email with the reason',
+    'Send push notification with the reason',
+    'Return the talent to the Sign document step',
+  ],
+};
+
+// export const ACTION_OPTIONS = [
+//   'Record that it was read',
+//   'Unlock the step below',
+//   'Open Dropbox Sign in a browser window',
+//   'Return the talent to this stage afterwards',
+//   'Store the signed PDF on the profile and in Signed documents',
+//   'Notify the assigned agent',
+//   'Add an approval task to My to-do',
+//   'Unlock the agent approval step',
+//   'Reopen this step for the talent',
+//   'Send push notification',
+//   'Email the guardian a signing link',
+//   'Hold the step until every signature is in',
+//   'Record approval date',
+//   'Send email "NDA approved"',
+//   'Send push notification to the talent',
+//   'Store the signed document on the profile',
+//   'Complete the stage — the next stage opens automatically',
+//   "Capture the agent's reason (required)",
+//   'Send email with the reason',
+//   'Send push notification with the reason',
+//   'Return the talent to the Sign document step',
+//   'Notify the assigned agent to verify',
+//   'Reopen the checkbox',
+//   'Send the reshoot email',
+//   'Reopen this upload',
+//   'Store files to the profile',
+//   'Complete the step',
+//   'Open the next step',
+// ];
 
 export default function StepFormModal({
   open,
@@ -296,6 +378,15 @@ export default function StepFormModal({
   const [notifyAgentOnSign, setNotifyAgentOnSign] = useState(true);
   const [needsAgentApproval, setNeedsAgentApproval] = useState(true);
   const [showDocToTalentOnceSigned, setShowDocToTalentOnceSigned] = useState(true);
+  const [stepDescription, setStepDescription] = useState('Use these details to log in');
+  const [assignValuesNow, setAssignValuesNow] = useState(false);
+  const [addLinkNow, setAddLinkNow] = useState(true);
+  const [allowCannotAttend, setAllowCannotAttend] = useState(false);
+  const [uploadFilesNow, setUploadFilesNow] = useState(true);
+  const [requireAgentApproval, setRequireAgentApproval] = useState(true);
+  const [assignAgentNow, setAssignAgentNow] = useState(false);
+  const [askAgentForDetails, setAskAgentForDetails] = useState(true);
+  const [alsoAssignAgent, setAlsoAssignAgent] = useState(false);
   const docFileInputRef = useRef(null);
 
   async function fetchDbDocs() {
@@ -415,6 +506,15 @@ export default function StepFormModal({
         setNotifyAgentOnSign(initial.notifyAgentOnSign ?? true);
         setNeedsAgentApproval(initial.needsAgentApproval ?? true);
         setShowDocToTalentOnceSigned(initial.showDocToTalentOnceSigned ?? true);
+        setStepDescription(initial.stepDescription || initial.secondFieldValue || 'Use these details to log in');
+        setAssignValuesNow(initial.assignValuesNow ?? false);
+        setAddLinkNow(initial.addLinkNow ?? true);
+        setAllowCannotAttend(initial.allowCannotAttend ?? false);
+        setUploadFilesNow(initial.uploadFilesNow ?? true);
+        setRequireAgentApproval(initial.requireAgentApproval ?? true);
+        setAssignAgentNow(initial.assignAgentNow ?? false);
+        setAskAgentForDetails(initial.askAgentForDetails ?? true);
+        setAlsoAssignAgent(initial.alsoAssignAgent ?? false);
         if (initial.templateName || initial.fileName) {
           setTemplateName(initial.templateName || initial.fileName);
         }
@@ -423,6 +523,15 @@ export default function StepFormModal({
         setTitle('View NDA Content');
         setHtmlContent('Rich text editor');
         setSecondFieldValue('');
+        setStepDescription('Use these details to log in');
+        setAssignValuesNow(false);
+        setAddLinkNow(true);
+        setAllowCannotAttend(false);
+        setUploadFilesNow(true);
+        setRequireAgentApproval(true);
+        setAssignAgentNow(false);
+        setAskAgentForDetails(true);
+        setAlsoAssignAgent(false);
         setOutcomes(STEP_TYPES[0].defaultOutcomes);
         setConditions(INITIAL_CONDITIONS);
         setNotifyAgentOnSign(true);
@@ -441,6 +550,15 @@ export default function StepFormModal({
     }
     setHtmlContent(typeObj.defaultFieldValue);
     setSecondFieldValue(typeObj.defaultSecondFieldValue || '');
+    setStepDescription(typeObj.defaultSecondFieldValue || 'Use these details to log in');
+    setAssignValuesNow(false);
+    setAddLinkNow(true);
+    setAllowCannotAttend(false);
+    setUploadFilesNow(true);
+    setRequireAgentApproval(true);
+    setAssignAgentNow(false);
+    setAskAgentForDetails(true);
+    setAlsoAssignAgent(false);
     setOutcomes(typeObj.defaultOutcomes);
   }
 
@@ -452,22 +570,64 @@ export default function StepFormModal({
   }
 
   function handleAddAction(outId) {
-    setConfigActionState({
-      isNew: true,
-      outId,
-      action: {
-        name: '',
-        goesTo: 'The agent assigned to this talent',
-        dueIn: '',
-        showsIn: 'My to-do – Approvals',
-        emailAgent: true,
-      },
-    });
+    const kindOptions = ACTION_OPTIONS_PER_KIND[selectedKind] || ACTION_OPTIONS;
+    const defaultActionName = kindOptions[0] || 'Send email';
+
+    setOutcomes((prev) =>
+      prev.map((o) => {
+        if (o.id !== outId) return o;
+        return {
+          ...o,
+          actions: [
+            ...o.actions,
+            {
+              name: defaultActionName,
+              goesTo: 'The agent assigned to this talent',
+              dueIn: '',
+              showsIn: 'My to-do – Approvals',
+              emailAgent: true,
+            },
+          ],
+        };
+      })
+    );
+  }
+
+  function handleUpdateActionName(outId, actionIndex, newName) {
+    setOutcomes((prev) =>
+      prev.map((o) => {
+        if (o.id !== outId) return o;
+        const newActions = [...o.actions];
+        const currentAction = newActions[actionIndex];
+        if (typeof currentAction === 'object') {
+          newActions[actionIndex] = { ...currentAction, name: newName };
+        } else {
+          newActions[actionIndex] = {
+            name: newName,
+            goesTo: 'The agent assigned to this talent',
+            dueIn: '',
+            showsIn: 'My to-do – Approvals',
+            emailAgent: true,
+          };
+        }
+        return { ...o, actions: newActions };
+      })
+    );
   }
 
   function handleConfigureAction(outId, actionIndex) {
-    const actionObj = outcomes.find((o) => o.id === outId)?.actions[actionIndex];
-    if (!actionObj) return;
+    const rawAction = outcomes.find((o) => o.id === outId)?.actions[actionIndex];
+    if (!rawAction) return;
+    const actionObj =
+      typeof rawAction === 'object'
+        ? rawAction
+        : {
+          name: rawAction,
+          goesTo: 'The agent assigned to this talent',
+          dueIn: '',
+          showsIn: 'My to-do – Approvals',
+          emailAgent: true,
+        };
     setConfigActionState({ isNew: false, outId, actionIndex, action: actionObj });
   }
 
@@ -760,15 +920,457 @@ export default function StepFormModal({
               <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151' }}>Step name</label>
               <input
                 type="text"
-                className="form-control px-3 py-2 fs-8"
+                className="form-control px-3 py-1.5 fs-8"
                 placeholder="e.g. View NDA Content"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '14px' }}
+                style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
               />
             </div>
 
-            {selectedKind === 'sign_document' ? (
+            {['calendly', 'vimeo'].includes(selectedKind) ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder={selectedType.defaultSecondFieldValue}
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Link */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Link
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder={selectedType.defaultFieldValue}
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox 1: Add the link now */}
+                <div className="d-flex align-items-start gap-2 mb-3.5">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="addLinkNow"
+                    checked={addLinkNow}
+                    onChange={(e) => setAddLinkNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="addLinkNow"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Add the link now
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Otherwise the agent adds it per talent, later
+                    </div>
+                  </div>
+                </div>
+
+                {/* Checkbox 2: Let the talent choose "cannot attend" */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="allowCannotAttend"
+                    checked={allowCannotAttend}
+                    onChange={(e) => setAllowCannotAttend(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="allowCannotAttend"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Let the talent choose "cannot attend"
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Sends the reason to the assigned agent
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'view_resources' ? (
+              <>
+                {/* Files */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Files
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Folder, images, video, PDF"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox: Upload the files now */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="uploadFilesNow"
+                    checked={uploadFilesNow}
+                    onChange={(e) => setUploadFilesNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="uploadFilesNow"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Upload the files now
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Otherwise the agent uploads them per talent, later
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'upload_files' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Follow the guide before shooting"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Allowed types */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Allowed types
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Zip · Video · Images · PDF"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox: Require agent approval */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="requireAgentApproval"
+                    checked={requireAgentApproval}
+                    onChange={(e) => setRequireAgentApproval(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="requireAgentApproval"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Require agent approval
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Approve completes the step, reject reopens the upload
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'complete_quiz' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Answer after the workshop"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Questions */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Questions
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Short · Long · Multiple choice · Single choice · True/False · File upload"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox: Require agent approval */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="requireQuizApproval"
+                    checked={requireAgentApproval}
+                    onChange={(e) => setRequireAgentApproval(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="requireQuizApproval"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Require agent approval
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Approve completes the step, reject reopens the quiz
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'assign_agent' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Pick the agent who will guide the talent"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox 1: Assign the agent now */}
+                <div className="d-flex align-items-start gap-2 mb-3.5">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="assignAgentNow"
+                    checked={assignAgentNow}
+                    onChange={(e) => setAssignAgentNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="assignAgentNow"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Assign the agent now
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Otherwise the agent is picked per talent, later
+                    </div>
+                  </div>
+                </div>
+
+                {/* Checkbox 2: Ask the assigned agent for details */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="askAgentForDetails"
+                    checked={askAgentForDetails}
+                    onChange={(e) => setAskAgentForDetails(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="askAgentForDetails"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Ask the assigned agent for details
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Date, time, location and contact are collected from them
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'mark_attendance' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Record attendance after the session"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Outcomes */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Outcomes
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Attend / Not attend — each with its own actions"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+              </>
+            ) : selectedKind === 'agent_approval' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Confirm the homework is acceptable"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Outcomes */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Outcomes
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Approve / Reject — each with its own actions"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox: Also assign an agent */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="alsoAssignAgent"
+                    checked={alsoAssignAgent}
+                    onChange={(e) => setAlsoAssignAgent(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="alsoAssignAgent"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Also assign an agent
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Optional — routes the decision to a named agent
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'provide_access' ? (
+              <>
+                {/* Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Use these details to log in"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Fields */}
+                <div className="mb-4">
+                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
+                    Fields
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3 py-1.5 fs-8"
+                    placeholder="Name · type · value — add as many as needed"
+                    value={htmlContent}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                  />
+                </div>
+
+                {/* Checkbox: Assign the values now */}
+                <div className="d-flex align-items-start gap-2 mb-4">
+                  <input
+                    className="form-check-input mt-1"
+                    type="checkbox"
+                    id="assignValuesNow"
+                    checked={assignValuesNow}
+                    onChange={(e) => setAssignValuesNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
+                  />
+                  <div>
+                    <label
+                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
+                      htmlFor="assignValuesNow"
+                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
+                    >
+                      Assign the values now
+                    </label>
+                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
+                      Otherwise the agent fills them in per talent, later
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : selectedKind === 'sign_document' ? (
               <div className="row g-4 mb-4">
                 {/* COL 6: Select Existing Document Template */}
                 <div className="col-md-6">
@@ -791,10 +1393,10 @@ export default function StepFormModal({
                         )}
                       </label>
                       <select
-                        className="form-select px-3 py-2 fs-8 bg-white"
+                        className="form-select px-3 py-1.5 fs-8 bg-white"
                         value={selectedDbDocId}
                         onChange={handleSelectDbDoc}
-                        style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '13.5px', color: '#374151' }}
+                        style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px', color: '#374151' }}
                       >
                         <option value="">-- Select saved template list ({dbDocs.length}) --</option>
                         {dbDocs.map((doc) => (
@@ -820,11 +1422,11 @@ export default function StepFormModal({
                       </label>
                       <input
                         type="text"
-                        className="form-control px-3 py-2 fs-8"
+                        className="form-control px-3 py-1.5 fs-8"
                         placeholder="e.g. Standard NDA Document"
                         value={templateName}
                         onChange={(e) => setTemplateName(e.target.value)}
-                        style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '13.5px' }}
+                        style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
                       />
                     </div>
 
@@ -910,17 +1512,17 @@ export default function StepFormModal({
                         /* Initial File Selection View */
                         <div className="d-flex align-items-center gap-2">
                           <div
-                            className="form-control px-3 py-2 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
+                            className="form-control px-3 py-1.5 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
                             onClick={() => docFileInputRef.current?.click()}
                             style={{
-                              borderColor: '#d1d5db',
+                              borderColor: '#e5e7eb',
                               borderRadius: '6px',
                               fontSize: '13px',
                               cursor: 'pointer',
-                              height: '38px',
+                              height: '36px',
                             }}
                           >
-                            <span className={selectedDocFile ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '12.5px' }}>
+                            <span className={selectedDocFile ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '13px' }}>
                               {selectedDocFile ? `📄 ${selectedDocFile.name}` : 'Choose Document File...'}
                             </span>
                             <span className="btn btn-sm btn-light border py-0.5 px-2 text-dark fs-9 flex-shrink-0 ms-1.5" style={{ fontSize: '11.5px', borderRadius: '4px' }}>
@@ -930,19 +1532,19 @@ export default function StepFormModal({
 
                           <button
                             type="button"
-                            className="btn px-3 py-2 flex-shrink-0 d-flex align-items-center gap-1"
+                            className="btn px-3 py-1.5 flex-shrink-0 d-flex align-items-center gap-1"
                             disabled={!selectedDocFile}
                             onClick={() => setDropboxEditorOpen(true)}
                             style={{
                               backgroundColor: selectedDocFile ? '#0061fe' : '#e2e8f0',
                               borderColor: selectedDocFile ? '#0061fe' : '#cbd5e1',
                               borderRadius: '6px',
-                              fontSize: '12.5px',
+                              fontSize: '13px',
                               fontWeight: 600,
                               color: selectedDocFile ? '#ffffff' : '#94a3b8',
                               cursor: selectedDocFile ? 'pointer' : 'not-allowed',
                               whiteSpace: 'nowrap',
-                              height: '38px',
+                              height: '36px',
                             }}
                           >
                             <span>✍️ Create Template</span>
@@ -964,14 +1566,14 @@ export default function StepFormModal({
                 {/* Sign Document Specific Checkboxes */}
                 <div className="col-12 mt-4 pt-1">
                   <div className="d-flex flex-column gap-3">
-                    <div className="d-flex align-items-start gap-2.5">
+                    <div className="d-flex align-items-start gap-2">
                       <input
                         className="form-check-input mt-1"
                         type="checkbox"
                         id="notifyAgentOnSign"
                         checked={notifyAgentOnSign}
                         onChange={(e) => setNotifyAgentOnSign(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
                       />
                       <div>
                         <label
@@ -979,22 +1581,22 @@ export default function StepFormModal({
                           htmlFor="notifyAgentOnSign"
                           style={{ fontSize: '13.5px' }}
                         >
-                          &nbsp;&nbsp;Notify agent once the document is signed
+                          Notify agent once the document is signed
                         </label>
                         <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          &nbsp;&nbsp;Dropbox webhook — no polling
+                          Dropbox webhook — no polling
                         </div>
                       </div>
                     </div>
 
-                    <div className="d-flex align-items-start gap-2.5">
+                    <div className="d-flex align-items-start gap-2">
                       <input
                         className="form-check-input mt-1"
                         type="checkbox"
                         id="needsAgentApproval"
                         checked={needsAgentApproval}
                         onChange={(e) => setNeedsAgentApproval(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
                       />
                       <div>
                         <label
@@ -1002,22 +1604,22 @@ export default function StepFormModal({
                           htmlFor="needsAgentApproval"
                           style={{ fontSize: '13.5px' }}
                         >
-                          &nbsp;&nbsp;Needs agent approval
+                          Needs agent approval
                         </label>
                         <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          &nbsp;&nbsp;Adds the Approve and Reject actions below
+                          Adds the Approve and Reject actions below
                         </div>
                       </div>
                     </div>
 
-                    <div className="d-flex align-items-start gap-2.5">
+                    <div className="d-flex align-items-start gap-2">
                       <input
                         className="form-check-input mt-1"
                         type="checkbox"
                         id="showDocToTalentOnceSigned"
                         checked={showDocToTalentOnceSigned}
                         onChange={(e) => setShowDocToTalentOnceSigned(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
                       />
                       <div>
                         <label
@@ -1025,10 +1627,10 @@ export default function StepFormModal({
                           htmlFor="showDocToTalentOnceSigned"
                           style={{ fontSize: '13.5px' }}
                         >
-                          &nbsp;&nbsp;Show the document to the talent once signed
+                          Show the document to the talent once signed
                         </label>
                         <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          &nbsp;&nbsp;The signed copy stays openable in this stage
+                          The signed copy stays openable in this stage
                         </div>
                       </div>
                     </div>
@@ -1051,28 +1653,28 @@ export default function StepFormModal({
                 ) : (
                   <input
                     type="text"
-                    className="form-control px-3 py-2 fs-8"
+                    className="form-control px-3 py-1.5 fs-8"
                     placeholder={selectedType.defaultFieldValue}
                     value={htmlContent}
                     onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '14px' }}
+                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
                   />
                 )}
               </div>
             )}
 
-            {selectedType.secondFieldLabel && (
+            {!['calendly', 'vimeo', 'view_resources', 'upload_files', 'complete_quiz', 'assign_agent', 'mark_attendance', 'agent_approval', 'provide_access', 'sign_document'].includes(selectedKind) && selectedType.secondFieldLabel && (
               <div className="mb-4">
                 <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151' }}>
                   {selectedType.secondFieldLabel}
                 </label>
                 <input
                   type="text"
-                  className="form-control px-3 py-2 fs-8"
+                  className="form-control px-3 py-1.5 fs-8"
                   placeholder={selectedType.defaultSecondFieldValue}
                   value={secondFieldValue}
                   onChange={(e) => setSecondFieldValue(e.target.value)}
-                  style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '14px' }}
+                  style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
                 />
               </div>
             )}
@@ -1092,95 +1694,181 @@ export default function StepFormModal({
               </span>
             </div>
 
-            <div className="d-flex flex-column gap-3 mb-3">
-              {outcomes.map((out) => (
-                <div key={out.id} className="mb-2">
-                  <div className="d-flex align-items-center gap-2 mb-2">
-                    <input
-                      className="form-check-input mt-0"
-                      type="checkbox"
-                      id={`out-${out.id}`}
-                      checked={out.checked}
-                      onChange={() => toggleOutcome(out.id)}
-                      style={{ cursor: 'pointer', width: '16px', height: '16px' }}
-                    />
-                    <label
-                      className="form-check-label fw-bold text-dark fs-8 cursor-pointer"
-                      htmlFor={`out-${out.id}`}
-                      style={{ fontSize: '14px' }}
+            {['provide_access', 'calendly', 'vimeo', 'view_resources', 'complete_quiz', 'assign_agent', 'mark_attendance'].includes(selectedKind) ? (
+              <div
+                className="border rounded-3 p-3.5"
+                style={{
+                  borderColor: '#e5e7eb',
+                  backgroundColor: '#ffffff',
+                  color: '#4b5563',
+                  fontSize: '14px',
+                  padding: '10px 12px',
+                }}
+              >
+                Display-only step — nothing to resolve. It can still unlock the step after it once the talent opens it.
+              </div>
+            ) : (
+              <>
+                <div className="d-flex flex-column gap-3 mb-3">
+                  {outcomes.map((out) => (
+                    <div
+                      key={out.id}
+                      className="border rounded-3 p-3 transition-all"
+                      style={{
+                        borderColor: out.checked ? '#d1d5db' : '#f3f4f6',
+                        backgroundColor: out.checked ? '#ffffff' : '#f9fafb',
+                        boxShadow: out.checked ? '0 1px 3px rgba(0, 0, 0, 0.04)' : 'none',
+                        borderRadius: '10px',
+                      }}
                     >
-                      {out.title}
-                    </label>
-                    <span className="text-muted fs-8 ms-1" style={{ color: '#9ca3af', fontSize: '13px' }}>
-                      then…
-                    </span>
-                  </div>
-
-                  {out.checked && (
-                    <div className="ps-4 d-flex flex-column gap-2" style={{ marginLeft: '6px' }}>
-                      {out.actions.map((act, idx) => {
-                        const actName = typeof act === 'object' ? act.name || act.fieldName : act;
-                        return (
-                          <div
-                            key={idx}
-                            className="d-flex align-items-center justify-content-between border rounded-2 px-3 py-2"
-                            style={{ borderColor: '#e5e7eb', backgroundColor: '#ffffff' }}
+                      <div className="d-flex align-items-center justify-content-between">
+                        <div className="d-flex align-items-center gap-2">
+                          <input
+                            className="form-check-input mt-0 me-0 ms-0"
+                            type="checkbox"
+                            id={`out-${out.id}`}
+                            checked={out.checked}
+                            onChange={() => toggleOutcome(out.id)}
+                            style={{ cursor: 'pointer', width: '17px', height: '17px', borderRadius: 0, flexShrink: 0 }}
+                          />
+                          <label
+                            className="form-check-label fw-bold text-dark fs-8 cursor-pointer mb-0 ms-1"
+                            htmlFor={`out-${out.id}`}
+                            style={{ fontSize: '14.5px', color: '#111827', marginLeft: '8px' }}
                           >
-                            <div className="d-flex align-items-center gap-2 fs-8 text-dark" style={{ fontSize: '13px' }}>
-                              <span style={{ color: '#10b981', fontWeight: 'bold' }}>–</span>
-                              <span>{actName}</span>
-                            </div>
-                            <div className="d-flex align-items-center gap-3 fs-8">
-                              <span
-                                className="text-primary fw-normal cursor-pointer"
-                                onClick={() => handleConfigureAction(out.id, idx)}
-                                style={{ color: '#0066fe', cursor: 'pointer', fontSize: '13px' }}
-                              >
-                                Configure
-                              </span>
-                              <span
-                                className="text-muted cursor-pointer px-1"
-                                onClick={() => handleRemoveAction(out.id, idx)}
-                                style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '13px' }}
-                                title="Delete action"
-                              >
-                                ✕
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      <div className="mt-1">
-                        <span
-                          className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1"
-                          onClick={() => handleAddAction(out.id)}
-                          style={{ color: '#0066fe', cursor: 'pointer', fontSize: '13px' }}
-                        >
-                          + Add action
-                        </span>
+                            {out.title}
+                          </label>
+                        </div>
+                        <div className="d-flex align-items-center gap-2">
+                          {out.checked && (
+                            <span
+                              className="badge fw-normal"
+                              style={{
+                                backgroundColor: '#eff6ff',
+                                color: '#2563eb',
+                                fontSize: '11px',
+                                padding: '4px 8px',
+                                borderRadius: '6px',
+                                fontWeight: 500,
+                              }}
+                            >
+                              {out.actions.length} {out.actions.length === 1 ? 'action' : 'actions'}
+                            </span>
+                          )}
+                          <span
+                            className="text-muted fs-8 px-2 py-0.5 rounded"
+                            style={{ backgroundColor: '#f3f4f6', color: '#6b7280', fontSize: '12px', fontWeight: 500 }}
+                          >
+                            then…
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
 
-            <div
-              className="p-3 rounded-3 fs-8 mb-4"
-              style={{
-                backgroundColor: '#ffffff',
-                border: 'none',
-                color: '#9ca3af',
-                fontSize: '12px',
-                lineHeight: '1.5',
-                paddingLeft: 0,
-              }}
-            >
-              Outcomes are fixed per step type – tick the ones this stage uses and untick the rest.
-              The actions under each are yours: pick any number from the action list. A new outcome
-              would need a new step type, which is the only thing that needs development.
-            </div>
+                      {out.checked && (
+                        <div className="mt-3 d-flex flex-column gap-2">
+                          {out.actions.map((act, idx) => {
+                            const actName = typeof act === 'object' ? act.name || act.fieldName || '' : act;
+                            const kindOptions = ACTION_OPTIONS_PER_KIND[selectedKind] || ACTION_OPTIONS;
+                            const currentOptions = kindOptions.includes(actName) || !actName
+                              ? kindOptions
+                              : [actName, ...kindOptions];
+
+                            return (
+                              <div
+                                key={idx}
+                                className="d-flex align-items-center justify-content-between border rounded-2 px-3 py-1.5"
+                                style={{
+                                  borderColor: '#e5e7eb',
+                                  backgroundColor: '#f9fafb',
+                                  height: '42px',
+                                  borderRadius: '8px',
+                                }}
+                              >
+                                <div className="d-flex align-items-center gap-2 flex-grow-1 me-3">
+                                  <span style={{ color: '#10b981', fontWeight: 'bold', fontSize: '14px' }}>→</span>
+                                  <select
+                                    className="form-select border-0 shadow-none px-2 py-1 fs-8 text-dark bg-transparent"
+                                    value={actName}
+                                    onChange={(e) => handleUpdateActionName(out.id, idx, e.target.value)}
+                                    style={{
+                                      fontSize: '13.5px',
+                                      color: '#1f2937',
+                                      cursor: 'pointer',
+                                      fontWeight: 500,
+                                      outline: 'none',
+                                      appearance: 'none',
+                                      WebkitAppearance: 'none',
+                                      MozAppearance: 'none',
+                                      backgroundImage: 'none',
+                                      lineHeight: '1.5',
+                                    }}
+                                  >
+                                    {currentOptions.map((opt, oIdx) => (
+                                      <option
+                                        key={oIdx}
+                                        value={opt}
+                                        style={{
+                                          padding: '8px 12px',
+                                        }}
+                                      >
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="d-flex align-items-center gap-3 fs-8 flex-shrink-0">
+                                  <span
+                                    className="text-primary fw-medium cursor-pointer"
+                                    onClick={() => handleConfigureAction(out.id, idx)}
+                                    style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
+                                  >
+                                    Configure
+                                  </span>
+                                  <span
+                                    className="text-muted cursor-pointer px-1"
+                                    onClick={() => handleRemoveAction(out.id, idx)}
+                                    style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '13px' }}
+                                    title="Delete action"
+                                  >
+                                    ✕
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          <div className="mt-1">
+                            <span
+                              className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1.5 fw-medium"
+                              onClick={() => handleAddAction(out.id)}
+                              style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
+                            >
+                              <span style={{ fontSize: '15px', fontWeight: 'bold' }}>+</span> Add action
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  className="p-3 rounded-3 fs-8 mb-4"
+                  style={{
+                    backgroundColor: '#ffffff',
+                    border: 'none',
+                    color: '#9ca3af',
+                    fontSize: '12px',
+                    lineHeight: '1.5',
+                    paddingLeft: 0,
+                  }}
+                >
+                  Outcomes are fixed per step type – tick the ones this stage uses and untick the rest.
+                  The actions under each are yours: pick any number from the action list. A new outcome
+                  would need a new step type, which is the only thing that needs development.
+                </div>
+              </>
+            )}
           </div>
 
           {/* SECTION 3: SHOW THIS STEP ONLY IF */}
@@ -1197,64 +1885,95 @@ export default function StepFormModal({
               </span>
             </div>
 
-            <div className="d-flex flex-column gap-2 mb-3">
-              {conditions.map((cond) => (
-                <div key={cond.id} className="d-flex align-items-center gap-2">
-                  <div style={{ flex: 1 }}>
-                    <input
-                      type="text"
-                      className="form-control fs-8 py-2 px-3"
-                      value={cond.property}
-                      onChange={(e) => updateCondition(cond.id, 'property', e.target.value)}
-                      style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '13px' }}
-                    />
+            <div
+              className=" p-3.5"
+            >
+              <div className="d-flex flex-column gap-2 mb-3">
+                {conditions.map((cond) => (
+                  <div
+                    key={cond.id}
+                    className="d-flex align-items-center gap-2 p-2 border rounded-2"
+                    style={{
+                      borderColor: '',
+                      backgroundColor: '',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <input
+                        type="text"
+                        className="form-control fs-8 py-1.5 px-3"
+                        value={cond.property}
+                        onChange={(e) => updateCondition(cond.id, 'property', e.target.value)}
+                        placeholder="Property"
+                        style={{
+                          borderColor: '',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          backgroundColor: '#ffffff',
+                          height: '36px',
+                        }}
+                      />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <select
+                        className="form-select fs-8 py-1.5 px-3"
+                        value={cond.operator}
+                        onChange={(e) => updateCondition(cond.id, 'operator', e.target.value)}
+                        style={{
+                          borderColor: '',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          backgroundColor: '#ffffff',
+                          height: '36px',
+                        }}
+                      >
+                        <option value="is greater than">is greater than</option>
+                        <option value="equals">equals</option>
+                        <option value="is one of">is one of</option>
+                        <option value="contains">contains</option>
+                        <option value="is not">is not</option>
+                      </select>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <input
+                        type="text"
+                        className="form-control fs-8 py-1.5 px-3"
+                        value={cond.value}
+                        placeholder="Value"
+                        onChange={(e) => updateCondition(cond.id, 'value', e.target.value)}
+                        style={{
+                          borderColor: '',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          backgroundColor: '#ffffff',
+                          height: '36px',
+                        }}
+                      />
+                    </div>
+                    <div className="px-1 text-center">
+                      <span
+                        className="text-muted cursor-pointer fs-7 px-1"
+                        onClick={() => handleRemoveCondition(cond.id)}
+                        style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '13px' }}
+                        title="Remove condition"
+                      >
+                        ✕
+                      </span>
+                    </div>
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <select
-                      className="form-select fs-8 py-2 px-3"
-                      value={cond.operator}
-                      onChange={(e) => updateCondition(cond.id, 'operator', e.target.value)}
-                      style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '13px' }}
-                    >
-                      <option value="is greater than">is greater than</option>
-                      <option value="equals">equals</option>
-                      <option value="is one of">is one of</option>
-                      <option value="contains">contains</option>
-                      <option value="is not">is not</option>
-                    </select>
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <input
-                      type="text"
-                      className="form-control fs-8 py-2 px-3"
-                      value={cond.value}
-                      placeholder="Value"
-                      onChange={(e) => updateCondition(cond.id, 'value', e.target.value)}
-                      style={{ borderColor: '#d1d5db', borderRadius: '6px', fontSize: '13px' }}
-                    />
-                  </div>
-                  <div className="px-1 text-center">
-                    <span
-                      className="text-muted cursor-pointer fs-6"
-                      onClick={() => handleRemoveCondition(cond.id)}
-                      style={{ cursor: 'pointer', color: '#9ca3af' }}
-                      title="Remove condition"
-                    >
-                      ✕
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
 
-            <div className="mb-4">
-              <span
-                className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1"
-                onClick={handleAddCondition}
-                style={{ color: '#0066fe', cursor: 'pointer', fontSize: '13px' }}
-              >
-                + Add condition
-              </span>
+              <div>
+                <span
+                  className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1.5 fw-medium"
+                  onClick={handleAddCondition}
+                  style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  <span style={{ fontSize: '15px', fontWeight: 'bold' }}>+</span> Add condition
+                </span>
+              </div>
             </div>
           </div>
 
@@ -1268,7 +1987,7 @@ export default function StepFormModal({
             </div>
 
             <div
-              className="border rounded-3 p-4"
+              className="border rounded-3 p-4 mb-2"
               style={{
                 backgroundColor: '#ffffff',
                 borderColor: '#e5e7eb',
@@ -1278,6 +1997,12 @@ export default function StepFormModal({
               <div className="fw-semibold text-dark fs-7" style={{ fontSize: '14px' }}>
                 {title || selectedType.title}
               </div>
+              <div className="text-muted fs-8 mt-1" style={{ color: '#9ca3af', fontSize: '12.5px' }}>
+                Appears in list order · opens when the step above is complete
+              </div>
+            </div>
+            <div className="text-muted fs-8 mt-2" style={{ color: '#9ca3af', fontSize: '12px' }}>
+              Adding, reordering or removing steps never needs an app release — the app builds the screen from this list every time it loads a stage.
             </div>
           </div>
         </div>

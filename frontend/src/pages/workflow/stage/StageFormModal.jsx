@@ -258,13 +258,13 @@ export default function StageFormModal({
       <div className="border rounded-3 p-4 mb-4" style={{ background: '#fcfcfd', borderColor: '#e9ecef' }}>
         <div className="form-check mb-2">
           <input
-            className="form-check-input"
+            className="form-check-input me-2"
             type="checkbox"
             id="hasOptions"
             checked={form.hasOptions}
             onChange={(e) => update('hasOptions', e.target.checked)}
           />
-          <label className="form-check-label fw-bold text-dark" htmlFor="hasOptions">
+          <label className="form-check-label fw-bold text-dark ms-2" htmlFor="hasOptions">
             This stage has options
           </label>
         </div>

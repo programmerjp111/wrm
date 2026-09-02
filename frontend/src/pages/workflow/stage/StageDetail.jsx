@@ -208,8 +208,7 @@ export default function StageDetail() {
     await fetch(`/api/phases/${phase.id}/stages/${stage.id}/rules`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      // body: JSON.stringify({ rules: updatedRules.length ? updatedRules : null }),
-      body: updatedRules.length ? JSON.stringify({ rules: updatedRules.length ? updatedRules : null }) : null,
+      body: JSON.stringify({ rules: updatedRules.length ? updatedRules : null }),
     });
     updateStage((s) => ({ ...s, rules: updatedRules.length ? updatedRules : null }));
   }
@@ -217,10 +216,10 @@ export default function StageDetail() {
   // Rules
   async function handleSaveRule(data) {
     let updatedRules;
-    if (ruleModal.mode === 'edit') {
+    if (ruleModal?.mode === 'edit') {
       updatedRules = (stage.rules ?? []).map((r) => (r.id === ruleModal.rule.id ? { ...r, ...data } : r));
     } else {
-      const newRule = { id: `rule-${Date.now()}`, trigger: data.trigger, label: data.label };
+      const newRule = { id: `rule-${Date.now()}`, ...data };
       updatedRules = [...(stage.rules ?? []), newRule];
     }
     await persistRules(updatedRules);
