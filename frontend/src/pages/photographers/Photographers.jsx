@@ -99,23 +99,23 @@ export default function Photographers() {
                       {can('photographers', 'can_update') && (
                         <button
                           type="button"
-                          className="btn btn-icon btn-light-primary"
-                          style={{ width: 32, height: 32 }}
+                          className="btn btn-icon border-0 p-0"
+                          style={{ width: '28px', height: '28px', backgroundColor: '#f1f8ff', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                           title="Edit"
                           onClick={() => setEditPhotographer(p)}
                         >
-                          <i className="ki-duotone ki-pencil fs-5"><span className="path1" /><span className="path2" /></i>
+                          <i className="ki-duotone ki-pencil fs-7 text-primary"><span className="path1" /><span className="path2" /></i>
                         </button>
                       )}
                       {can('photographers', 'can_delete') && (
                         <button
                           type="button"
-                          className="btn btn-icon btn-light-danger"
-                          style={{ width: 32, height: 32 }}
+                          className="btn btn-icon border-0 p-0"
+                          style={{ width: '28px', height: '28px', backgroundColor: '#fff0f3', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                           title="Delete"
                           onClick={() => setConfirmId(p.id)}
                         >
-                          <i className="ki-duotone ki-trash fs-5"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
+                          <i className="ki-duotone ki-trash fs-7 text-danger"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
                         </button>
                       )}
                     </div>

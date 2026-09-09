@@ -351,6 +351,8 @@ export default function StepFormModal({
   mode = 'add',
   initial,
   stageName = 'NDA',
+  stageId = null,
+  optionId = null,
   onClose,
   onSubmit,
 }) {
@@ -382,16 +384,38 @@ export default function StepFormModal({
   const [assignValuesNow, setAssignValuesNow] = useState(false);
   const [addLinkNow, setAddLinkNow] = useState(true);
   const [allowCannotAttend, setAllowCannotAttend] = useState(false);
-  const [uploadFilesNow, setUploadFilesNow] = useState(true);
+  const [uploadFilesNow, setUploadFilesNow] = useState(false);
   const [requireAgentApproval, setRequireAgentApproval] = useState(true);
   const [assignAgentNow, setAssignAgentNow] = useState(false);
   const [askAgentForDetails, setAskAgentForDetails] = useState(true);
   const [alsoAssignAgent, setAlsoAssignAgent] = useState(false);
   const docFileInputRef = useRef(null);
+  const resourceFileInputRef = useRef(null);
+  const [selectedResourceFile, setSelectedResourceFile] = useState(null);
+
+  async function handleResourceFileChange(e) {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      setSelectedResourceFile(file);
+      setHtmlContent(file.name);
+      try {
+        const body = new FormData();
+        body.append('name', file.name);
+        body.append('type', 'file');
+        body.append('file', file);
+        if (optionId) body.append('option_id', optionId);
+        else if (stageId) body.append('stage_id', stageId);
+        await fetch('/api/documents', { method: 'POST', body });
+      } catch (err) {
+        console.error('Error uploading step resource file:', err);
+      }
+      toasts.document.uploaded();
+    }
+  }
 
   async function fetchDbDocs() {
     try {
-      const res = await fetch('http://localhost:5000/api/dropbox-sign/docs');
+      const res = await fetch('/api/dropbox-sign/docs');
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         setDbDocs(data.data);
@@ -426,7 +450,7 @@ export default function StepFormModal({
     if (!dropboxTemplateInfo) return;
     setCheckingStatus(true);
     try {
-      const res = await fetch('http://localhost:5000/api/dropbox-sign/save-template', {
+      const res = await fetch('/api/dropbox-sign/save-template', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -442,9 +466,10 @@ export default function StepFormModal({
         status: updatedStatus,
       }));
       fetchDbDocs();
-      toasts.document.uploaded?.();
+      toasts.document.statusChecked(updatedStatus);
     } catch (err) {
       console.error('Error checking status:', err);
+      toasts.document.error('Failed to check status. Please try again.');
     } finally {
       setCheckingStatus(false);
     }
@@ -510,7 +535,7 @@ export default function StepFormModal({
         setAssignValuesNow(initial.assignValuesNow ?? false);
         setAddLinkNow(initial.addLinkNow ?? true);
         setAllowCannotAttend(initial.allowCannotAttend ?? false);
-        setUploadFilesNow(initial.uploadFilesNow ?? true);
+        setUploadFilesNow(initial.uploadFilesNow ?? false);
         setRequireAgentApproval(initial.requireAgentApproval ?? true);
         setAssignAgentNow(initial.assignAgentNow ?? false);
         setAskAgentForDetails(initial.askAgentForDetails ?? true);
@@ -527,7 +552,7 @@ export default function StepFormModal({
         setAssignValuesNow(false);
         setAddLinkNow(true);
         setAllowCannotAttend(false);
-        setUploadFilesNow(true);
+        setUploadFilesNow(false);
         setRequireAgentApproval(true);
         setAssignAgentNow(false);
         setAskAgentForDetails(true);
@@ -554,7 +579,7 @@ export default function StepFormModal({
     setAssignValuesNow(false);
     setAddLinkNow(true);
     setAllowCannotAttend(false);
-    setUploadFilesNow(true);
+    setUploadFilesNow(false);
     setRequireAgentApproval(true);
     setAssignAgentNow(false);
     setAskAgentForDetails(true);
@@ -1010,21 +1035,6 @@ export default function StepFormModal({
               </>
             ) : selectedKind === 'view_resources' ? (
               <>
-                {/* Files */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Files
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Folder, images, video, PDF"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
                 {/* Checkbox: Upload the files now */}
                 <div className="d-flex align-items-start gap-2 mb-4">
                   <input
@@ -1048,6 +1058,60 @@ export default function StepFormModal({
                     </div>
                   </div>
                 </div>
+
+                {/* Files Selection - Only visible when "Upload the files now" is checked */}
+                {uploadFilesNow && (
+                  <div className="mb-4">
+                    <label className="form-label text-dark fs-8 mb-1.5" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
+                      Select Resource File
+                    </label>
+                    <div className="d-flex align-items-center gap-2">
+                      <div
+                        className="form-control px-3 py-1.5 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
+                        onClick={() => resourceFileInputRef.current?.click()}
+                        style={{
+                          borderColor: '#e5e7eb',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                          height: '38px',
+                        }}
+                      >
+                        <span className={selectedResourceFile || htmlContent ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '13px' }}>
+                          {selectedResourceFile ? `📁 ${selectedResourceFile.name}` : (htmlContent ? `📁 ${htmlContent}` : 'Choose Resource File (Folder, PDF, Video, Images)...')}
+                        </span>
+                        <span className="btn btn-sm btn-light border py-0.5 px-2.5 text-dark fs-9 flex-shrink-0 ms-1.5" style={{ fontSize: '11.5px', borderRadius: '4px', fontWeight: 500 }}>
+                          Browse
+                        </span>
+                      </div>
+
+                      {(selectedResourceFile || htmlContent) && (
+                        <button
+                          type="button"
+                          className="btn btn-light-danger btn-icon flex-shrink-0"
+                          title="Clear selected file"
+                          onClick={() => {
+                            setSelectedResourceFile(null);
+                            setHtmlContent('');
+                            if (resourceFileInputRef.current) resourceFileInputRef.current.value = '';
+                          }}
+                          style={{ height: '38px', width: '38px', borderRadius: '6px' }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={resourceFileInputRef}
+                      type="file"
+                      className="d-none"
+                      onChange={handleResourceFileChange}
+                    />
+                    <div className="text-muted fs-8 mt-1.5" style={{ fontSize: '12px', color: '#6b7280' }}>
+                      Select a resource document, guide, image, or video file to attach to this step.
+                    </div>
+                  </div>
+                )}
               </>
             ) : selectedKind === 'upload_files' ? (
               <>
@@ -1481,32 +1545,34 @@ export default function StepFormModal({
                             </div>
                           </div>
 
-                          <div className="d-flex align-items-center gap-1.5 flex-shrink-0">
-                            <button
-                              type="button"
-                              className="btn btn-outline-primary px-2.5 py-1 d-flex align-items-center gap-1"
-                              onClick={handleCheckStatus}
-                              disabled={checkingStatus}
-                              style={{
-                                borderColor: '#0061fe',
-                                color: '#0061fe',
-                                borderRadius: '6px',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                whiteSpace: 'nowrap',
-                                height: '34px',
-                              }}
-                            >
-                              {checkingStatus ? (
-                                <>
-                                  <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                                  Checking...
-                                </>
-                              ) : (
-                                <span>🔍 Check Status</span>
-                              )}
-                            </button>
-                          </div>
+                          {dropboxTemplateInfo.status === 'draft' && (
+                            <div className="d-flex align-items-center gap-1.5 flex-shrink-0">
+                              <button
+                                type="button"
+                                className="btn btn-outline-primary px-2.5 py-1 d-flex align-items-center gap-1"
+                                onClick={handleCheckStatus}
+                                disabled={checkingStatus}
+                                style={{
+                                  borderColor: '#0061fe',
+                                  color: '#0061fe',
+                                  borderRadius: '6px',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  whiteSpace: 'nowrap',
+                                  height: '34px',
+                                }}
+                              >
+                                {checkingStatus ? (
+                                  <>
+                                    <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                    Checking...
+                                  </>
+                                ) : (
+                                  <span>🔍 Check Status</span>
+                                )}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         /* Initial File Selection View */

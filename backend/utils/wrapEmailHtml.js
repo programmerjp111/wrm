@@ -32,7 +32,15 @@ function formatEmailBodyHtml(html = '') {
     return '<p style="margin:0 0 12px 0; padding:0; color:#ffffff; line-height:1.65;">';
   });
 
-  // 5. Clean up any empty style="" attributes
+  // 5. Override any <a> tags in body to white, no underline
+  formatted = formatted.replace(/<a(\s+[^>]*)?>/gi, (match, attrs) => {
+    if (attrs && attrs.includes('style=')) {
+      return match.replace(/style="([^"]*)"/i, 'style="color:#ffffff !important; text-decoration:none !important; $1"');
+    }
+    return match.replace(/^<a/, '<a style="color:#ffffff !important; text-decoration:none !important;"');
+  });
+
+  // 6. Clean up any empty style="" attributes
   formatted = formatted.replace(/style="\s*;?\s*"/gi, '');
 
   return formatted;
@@ -91,6 +99,9 @@ async function wrapEmailHtml(bodyContent = '', options = {}) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Wilhelmina Email</title>
+  <style>
+    a { color: inherit !important; text-decoration: none !important; }
+  </style>
 </head>
 <body style="margin:0; padding:0; background-color:#E7E7E7; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased;">
   <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#E7E7E7; padding:30px 10px; table-layout:fixed;">
@@ -114,7 +125,7 @@ async function wrapEmailHtml(bodyContent = '', options = {}) {
                     <div style="color:#ffffff !important;">
                       ${formattedBody}
                     </div>
-                    ${formattedAddress ? `<div style="color:#fffff; font-size:13px; font-weight:700; text-decoration:none; letter-spacing:1.5px; text-transform:uppercase; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;">${formattedAddress}</div>` : ''}
+                    ${formattedAddress ? `<div style="color:#ffffff; font-size:13px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;"><a style="color:#ffffff !important; text-decoration:none !important; pointer-events:none;">${formattedAddress}</a></div>` : ''}
                   </td>
                 </tr>
               </table>
@@ -125,7 +136,7 @@ async function wrapEmailHtml(bodyContent = '', options = {}) {
           <tr>
             <td align="center" style="background-color:#ffffff; padding:10px 15px; text-align:center;">
               <div style="margin-bottom:${formattedAddress ? '4px' : '0'};">
-                <a href="https://${websiteText.toLowerCase()}" target="_blank" style="color:#0f172a; font-size:13px; font-weight:700; text-decoration:none; letter-spacing:1.5px; text-transform:uppercase; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;">
+                <a href="https://${websiteText.toLowerCase()}" target="_blank" style="color:#000000; font-size:13px; font-weight:700; text-decoration:none; letter-spacing:1.5px; text-transform:uppercase; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;">
                   ${websiteText}
                 </a>
               </div>

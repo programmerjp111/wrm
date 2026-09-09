@@ -208,22 +208,27 @@ router.post('/save-template', async (req, res) => {
     // Verification step: Check template existence with Dropbox Sign API
     let computedStatus = status || 'active';
     if (templateId) {
-      try {
-        const hellosign = require('hellosign-sdk')({
-          key: apiKey,
-          client_id: clientId,
-        });
-        const checkRes = await hellosign.template.get(templateId);
-        if (checkRes && checkRes.template) {
-          computedStatus = 'active';
-          console.log(`Dropbox Sign Template ID ${templateId} verified ACTIVE in API`);
-        }
-      } catch (checkErr) {
-        console.warn(`Template verification check for ID ${templateId}:`, checkErr.message);
-        if (checkErr.message && checkErr.message.toLowerCase().includes('not found')) {
-          computedStatus = 'not found';
-        } else {
-          computedStatus = 'active';
+      if (templateId.startsWith('tmpl_')) {
+        computedStatus = status || 'active';
+        console.log(`Dropbox Sign Template ID ${templateId} set to status: ${computedStatus}`);
+      } else {
+        try {
+          const hellosign = require('hellosign-sdk')({
+            key: apiKey,
+            client_id: clientId,
+          });
+          const checkRes = await hellosign.template.get(templateId);
+          if (checkRes && checkRes.template) {
+            computedStatus = 'active';
+            console.log(`Dropbox Sign Template ID ${templateId} verified ACTIVE in API`);
+          }
+        } catch (checkErr) {
+          console.warn(`Template verification check for ID ${templateId}:`, checkErr.message);
+          if (checkErr.message && checkErr.message.toLowerCase().includes('not found')) {
+            computedStatus = 'not found';
+          } else {
+            computedStatus = 'active';
+          }
         }
       }
     }

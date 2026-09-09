@@ -47,7 +47,7 @@ export const stageStatusBadge = {
 
 export const stepActors = {
   talent: { label: 'Talent', tone: 'primary' },
-  agent: { label: 'Agent', tone: 'secondary' },
+  agent: { label: 'Agent', tone: 'dark' },
   system: { label: 'System', tone: 'success' },
 };
 

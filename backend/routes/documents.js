@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const Document = require('../models/Document');
+const User = require('../models/User');
 
 const BASE = path.join(__dirname, '../storage/app/public/documents');
 
@@ -42,10 +43,23 @@ function docUrl(req, filePath) {
   return `${req.protocol}://${req.get('host')}/storage/app/public/documents/${filePath}`;
 }
 
-// GET /api/documents?parent_id=
+// GET /api/documents?parent_id=&option_id=
 router.get('/', async (req, res) => {
   try {
-    const where = { parent_id: req.query.parent_id ? Number(req.query.parent_id) : null };
+    const parentId = req.query.parent_id ? Number(req.query.parent_id) : null;
+    const where = { parent_id: parentId };
+    
+    // Support option_id parameter (or fallback to stage_id for backward compatibility)
+    const optIdParam = req.query.option_id !== undefined && req.query.option_id !== null && req.query.option_id !== '' 
+      ? req.query.option_id 
+      : req.query.stage_id;
+
+    if (optIdParam !== undefined && optIdParam !== null && optIdParam !== '') {
+      where.option_id = String(optIdParam);
+    } else {
+      where.option_id = null;
+    }
+
     const docs = await Document.findAll({ where, order: [['type', 'ASC'], ['name', 'ASC']] });
     res.json(docs.map((d) => ({ ...d.toJSON(), file_url: docUrl(req, d.file_path) })));
   } catch (e) {
@@ -56,26 +70,38 @@ router.get('/', async (req, res) => {
 // POST /api/documents — create folder or upload file
 router.post('/', async (req, res) => {
   try {
-    const parentId = req.query.parent_id ? Number(req.query.parent_id) : null;
+    const parentId = req.query.parent_id ? Number(req.query.parent_id) : (req.body.parent_id ? Number(req.body.parent_id) : null);
     const subDir = await resolveStoragePath(parentId);
     const upload = makeUpload(subDir);
     upload.single('file')(req, res, async (err) => {
       if (err) return res.status(400).json({ error: err.message });
       try {
-        const { name, type, parent_id } = req.body;
+        const { name, type, parent_id, created_by, option_id, stage_id } = req.body;
         if (type === 'folder') {
           const sanitized = name.replace(/[/\\?%*:|"<>]/g, '_');
           fs.mkdirSync(path.join(BASE, subDir, sanitized), { recursive: true });
         }
         const filePath = req.file ? (subDir ? `${subDir}/${req.file.filename}` : req.file.filename) : null;
+
+        let createdBy = created_by || req.query.created_by || req.user?.id || (req.headers['x-user-id'] ? Number(req.headers['x-user-id']) : null);
+        if (!createdBy) {
+          const firstUser = await User.findOne({ order: [['id', 'ASC']] });
+          if (firstUser) createdBy = firstUser.id;
+        }
+        if (createdBy) createdBy = Number(createdBy);
+
+        let optionId = option_id || req.query.option_id || stage_id || req.query.stage_id || null;
+        if (optionId) optionId = String(optionId);
+
         const doc = await Document.create({
           name,
           type,
-          parent_id: parent_id || null,
+          parent_id: parent_id || parentId || null,
           file_path: filePath,
           size: req.file ? String(req.file.size) : null,
           mime_type: req.file ? req.file.mimetype : null,
-          created_by: null,
+          created_by: createdBy || null,
+          option_id: optionId || null,
         });
         res.status(201).json({ ...doc.toJSON(), file_url: docUrl(req, doc.file_path) });
       } catch (e) {
@@ -102,8 +128,9 @@ router.put('/:id/replace', async (req, res) => {
           if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
         }
         const filePath = subDir ? `${subDir}/${req.file.filename}` : req.file.filename;
+        const newName = req.body?.name && req.body.name.trim() ? req.body.name.trim() : req.file.originalname;
         await doc.update({
-          name: req.file.originalname,
+          name: newName,
           file_path: filePath,
           size: String(req.file.size),
           mime_type: req.file.mimetype,

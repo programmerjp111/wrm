@@ -1,11 +1,20 @@
 import toast from 'react-hot-toast';
 
-const saved = (entity, isEdit) => toast.success(`${entity} ${isEdit ? 'updated' : 'created'}.`);
-const updated = (entity) => toast.success(`${entity} updated.`);
-const deleted = (entity) => toast.success(`${entity} deleted.`);
-const error = () => toast.error('Something went wrong. Please try again.');
+const saved = (entity, isEdit, name) => toast.success(name ? `${entity} "${name}" ${isEdit ? 'updated' : 'created'}.` : `${entity} ${isEdit ? 'updated' : 'created'}.`);
+const updated = (entity, name) => toast.success(name ? `${entity} "${name}" updated.` : `${entity} updated.`);
+const deleted = (entity, name) => toast.success(name ? `${entity} "${name}" deleted.` : `${entity} deleted.`);
+const error = (msg) => toast.error(msg || 'Something went wrong. Please try again.');
+
+export { toast };
 
 export const toasts = {
+  success: (msg) => toast.success(msg),
+  error: (msg) => toast.error(msg || 'Something went wrong. Please try again.'),
+  announcement: {
+    saved: (isEdit, name) => saved('Announcement', isEdit, name),
+    deleted: (name) => deleted('Announcement', name),
+    error: (msg) => toast.error(msg || 'Something went wrong. Please try again.'),
+  },
   email: { saved: (e) => saved('Template', e), deleted: () => deleted('Template'), error },
   photographer: { saved: (e) => saved('Photographer', e), deleted: () => deleted('Photographer'), error },
   package: { saved: (e) => saved('Package', e), deleted: () => deleted('Package'), error },
@@ -14,7 +23,7 @@ export const toasts = {
   phase: { saved: (e) => saved('Phase', e), deleted: () => deleted('Phase'), error },
   stage: { saved: (e) => saved('Stage', e), deleted: () => deleted('Stage'), error },
   option: { saved: (e) => saved('Option', e), deleted: () => deleted('Option'), error },
-  group: { deleted: () => deleted('Group') },
+  group: { saved: (e) => saved('Group', e), deleted: () => deleted('Group'), error },
   step: { saved: (e) => saved('Step', e), deleted: () => deleted('Step'), error },
   rule: { saved: (e) => saved('Rule', e), deleted: () => deleted('Rule'), error },
   gallery: {
@@ -28,6 +37,7 @@ export const toasts = {
     folderCreated: () => toast.success('Folder created.'),
     renamed: () => toast.success('Renamed.'),
     deleted: () => deleted('Item'),
+    statusChecked: (status) => toast.success(`Status checked: ${status}`),
     error: (msg) => toast.error(msg || 'Something went wrong. Please try again.')
   },
   settings: {

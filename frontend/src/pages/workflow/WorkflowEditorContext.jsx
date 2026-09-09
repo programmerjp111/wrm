@@ -6,20 +6,66 @@ const WorkflowEditorContext = createContext(null);
 let nextId = 1000;
 export const genId = (prefix) => `${prefix}-new-${nextId++}`;
 
+function formatStepsToGroups(stepsList = []) {
+  if (!stepsList || stepsList.length === 0) {
+    return [{ id: genId('grp'), name: null, steps: [] }];
+  }
+  const map = new Map();
+  stepsList.forEach((st, idx) => {
+    const groupName = st.group_name || null;
+    const key = groupName || '__DEFAULT__';
+    if (!map.has(key)) {
+      map.set(key, { id: `grp-${key}-${idx}`, name: groupName, steps: [] });
+    }
+    const outcomes = typeof st.outcomes === 'string' ? JSON.parse(st.outcomes) : (st.outcomes || []);
+    const conditions = typeof st.conditions === 'string' ? JSON.parse(st.conditions) : (st.conditions || []);
+    const settings = typeof st.settings === 'string' ? JSON.parse(st.settings) : (st.settings || {});
+
+    map.get(key).steps.push({
+      id: st.id,
+      kind: st.type || st.kind,
+      type: st.type || st.kind,
+      actor: st.actor,
+      title: st.title,
+      note: st.content || st.note || '',
+      htmlContent: st.content || st.note || '',
+      outcomes,
+      conditions,
+      ...settings,
+      sort_order: st.sort_order ?? idx,
+      group_name: groupName,
+    });
+  });
+  const groupsArray = Array.from(map.values());
+  groupsArray.sort((a, b) => {
+    if (a.name === null && b.name !== null) return -1;
+    if (a.name !== null && b.name === null) return 1;
+    return 0;
+  });
+  return groupsArray;
+}
+
 function normalizeStage(s) {
-  const rawOptions = Array.isArray(s.options) && s.options.length > 0 ? s.options : [{ id: genId('opt'), name: 'Default' }];
+  const rawOptions = Array.isArray(s.options) && s.options.length > 0 ? s.options : [{ id: s.id, name: 'Default', steps: s.steps || [] }];
   return {
     ...s,
     type: s.type ?? 'info',
     status: s.status ?? 'live',
     days: s.duration ?? s.days ?? null,
     rules: s.rules ?? [],
-    options: rawOptions.map((o) => ({
-      id: o.id,
-      name: o.name,
-      groups: o.groups ?? [{ id: genId('grp'), name: null, steps: [] }],
-      resources: o.resources ?? [],
-    })),
+    options: rawOptions.map((o) => {
+      const allSteps = [...(s.steps || []), ...(o.steps || [])];
+      const optionSteps = allSteps.filter((st) => {
+        if (st.option_id) return Number(st.option_id) === Number(o.id);
+        return Number(st.stage_id) === Number(o.id) || Number(st.stage_id) === Number(s.id);
+      });
+      return {
+        id: o.id,
+        name: o.name,
+        groups: o.groups ?? formatStepsToGroups(optionSteps),
+        resources: o.resources ?? [],
+      };
+    }),
   };
 }
 

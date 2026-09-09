@@ -1,13 +1,15 @@
 const router = require('express').Router({ mergeParams: true });
+const { Op } = require('sequelize');
 const Stage = require('../models/Stage');
 const User = require('../models/User');
+const Step = require('../models/Step');
 
 const agentInclude = { model: User, as: 'agent', attributes: ['id', 'first_name', 'last_name'] };
 
 // GET /api/phases/:phaseId/stages
 router.get('/', async (req, res) => {
   try {
-    const rows = await Stage.findAll({
+    const stages = await Stage.findAll({
       where: { phase_id: req.params.phaseId, parent_id: null },
       include: [
         { model: Stage, as: 'options', order: [['id', 'ASC']] },
@@ -15,8 +17,45 @@ router.get('/', async (req, res) => {
       ],
       order: [['sort_order', 'ASC'], ['id', 'ASC']],
     });
-    res.json(rows);
+
+    const allStageIds = [];
+    stages.forEach((s) => {
+      allStageIds.push(s.id);
+      (s.options || []).forEach((opt) => allStageIds.push(opt.id));
+    });
+
+    const steps = allStageIds.length
+      ? await Step.findAll({
+          where: {
+            [Op.or]: [
+              { stage_id: allStageIds },
+              { option_id: allStageIds },
+            ],
+          },
+          order: [['sort_order', 'ASC'], ['id', 'ASC']],
+        })
+      : [];
+
+    const result = stages.map((st) => {
+      const json = st.toJSON();
+      const stageSteps = steps.filter((step) => Number(step.stage_id) === Number(st.id) && !step.option_id);
+      json.steps = stageSteps;
+
+      if (Array.isArray(json.options)) {
+        json.options = json.options.map((opt) => {
+          const optSteps = steps.filter((step) => Number(step.option_id) === Number(opt.id) || (Number(step.stage_id) === Number(opt.id) && !step.option_id));
+          return {
+            ...opt,
+            steps: optSteps,
+          };
+        });
+      }
+      return json;
+    });
+
+    res.json(result);
   } catch (err) {
+    console.error('GET stages error:', err.message);
     res.status(500).json({ message: err.message });
   }
 });
@@ -49,6 +88,43 @@ router.post('/', async (req, res) => {
     });
     res.status(201).json(full);
   } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// PUT /api/phases/:phaseId/stages/:stageId/groups/rename
+router.put('/:stageId/groups/rename', async (req, res) => {
+  try {
+    const { old_name, new_name, option_id } = req.body;
+    const stageId = req.params.stageId;
+
+    const childOptions = await Stage.findAll({ where: { parent_id: stageId }, attributes: ['id'] });
+    const allTargetIds = [Number(stageId), ...childOptions.map((o) => Number(o.id))];
+    if (option_id) {
+      allTargetIds.push(Number(option_id));
+    }
+
+    const whereClause = {
+      [Op.or]: [
+        { stage_id: allTargetIds },
+        { option_id: allTargetIds },
+      ],
+    };
+
+    if (old_name !== undefined && old_name !== null) {
+      whereClause.group_name = old_name;
+    } else {
+      whereClause.group_name = null;
+    }
+
+    const [updatedCount] = await Step.update(
+      { group_name: new_name },
+      { where: whereClause }
+    );
+    console.log(`[Group Rename] Stage: ${stageId}, Old: "${old_name}", New: "${new_name}", Updated: ${updatedCount} rows`);
+    res.json({ success: true, updatedCount });
+  } catch (err) {
+    console.error('Error renaming group:', err);
     res.status(500).json({ message: err.message });
   }
 });
@@ -138,5 +214,69 @@ router.delete('/:id', async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 });
+
+// Step CRUD endpoints
+// POST /api/phases/:phaseId/stages/:stageId/steps
+router.post('/:stageId/steps', async (req, res) => {
+  try {
+    const { option_id, group_name, kind, type, actor, title, note, content, outcomes, conditions, settings, sort_order } = req.body;
+    const step = await Step.create({
+      stage_id: req.params.stageId,
+      option_id: option_id || null,
+      group_name: group_name || null,
+      type: kind || type || 'view_content',
+      actor: actor || 'talent',
+      title: title || 'New Step',
+      content: note || content || null,
+      outcomes: outcomes || null,
+      conditions: conditions || null,
+      settings: settings || null,
+      sort_order: sort_order || 0,
+    });
+    res.status(201).json(step);
+  } catch (err) {
+    console.error('Error creating step:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// PUT /api/phases/:phaseId/stages/:stageId/steps/:stepId
+router.put('/:stageId/steps/:stepId', async (req, res) => {
+  try {
+    const step = await Step.findOne({ where: { id: req.params.stepId } });
+    if (!step) return res.status(404).json({ message: 'Step not found' });
+    const { option_id, group_name, kind, type, actor, title, note, content, outcomes, conditions, settings, sort_order } = req.body;
+    await step.update({
+      option_id: option_id !== undefined ? option_id : step.option_id,
+      group_name: group_name !== undefined ? group_name : step.group_name,
+      type: kind || type || step.type,
+      actor: actor || step.actor,
+      title: title || step.title,
+      content: note !== undefined ? note : (content !== undefined ? content : step.content),
+      outcomes: outcomes !== undefined ? outcomes : step.outcomes,
+      conditions: conditions !== undefined ? conditions : step.conditions,
+      settings: settings !== undefined ? settings : step.settings,
+      sort_order: sort_order !== undefined ? sort_order : step.sort_order,
+    });
+    res.json(step);
+  } catch (err) {
+    console.error('Error updating step:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// DELETE /api/phases/:phaseId/stages/:stageId/steps/:stepId
+router.delete('/:stageId/steps/:stepId', async (req, res) => {
+  try {
+    const step = await Step.findOne({ where: { id: req.params.stepId } });
+    if (!step) return res.status(404).json({ message: 'Step not found' });
+    await step.destroy();
+    res.json({ message: 'Deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+
 
 module.exports = router;

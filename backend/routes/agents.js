@@ -87,7 +87,7 @@ router.post('/', multer.single('profile_photo'), async (req, res) => {
       let emailSubject = '';
 
       try {
-        const tmpl = await EmailTemplate.findOne({ where: { title: tmpl.title } });
+        const tmpl = await EmailTemplate.findOne({ where: { title: 'Welcome Agent Account' } });
         if (tmpl) {
           if (tmpl.subject) {
             emailSubject = tmpl.subject

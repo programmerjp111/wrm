@@ -28,6 +28,8 @@ app.use('/api/phases/:phaseId/stages', require('./routes/stages'));
 app.use('/api/email-templates', require('./routes/emailTemplates'));
 app.use('/api/profile', require('./routes/profile'));
 app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
+app.use('/api/announcements', require('./routes/announcements'));
+app.use('/api/messages', require('./routes/messages'));
 
 
 

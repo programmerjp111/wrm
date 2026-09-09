@@ -62,25 +62,25 @@ export default function Agents() {
     { key: 'email', label: 'Email', render: (row) => row.email ?? '—' },
     { key: 'phone_number', label: 'Phone', render: (row) => row.phone_number ?? '—' },
     {
-      key: 'actions', label: '', render: (row) => (
+      key: 'actions', label: '', headerClassName: 'text-end px-3', className: 'text-end px-3', render: (row) => (
         <div className="d-flex gap-2 justify-content-end">
           <button
             type="button"
-            className="btn btn-icon btn-light-primary"
-            style={{ width: 36, height: 36 }}
+            className="btn btn-icon border-0 p-0"
+            style={{ width: '28px', height: '28px', backgroundColor: '#f1f8ff', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             title="Edit"
             onClick={() => setEditAgent(row)}
           >
-            <i className="ki-duotone ki-pencil fs-4"><span className="path1" /><span className="path2" /></i>
+            <i className="ki-duotone ki-pencil fs-7 text-primary"><span className="path1" /><span className="path2" /></i>
           </button>
           <button
             type="button"
-            className="btn btn-icon btn-light-danger"
-            style={{ width: 36, height: 36 }}
+            className="btn btn-icon border-0 p-0"
+            style={{ width: '28px', height: '28px', backgroundColor: '#fff0f3', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             title="Delete"
             onClick={() => setConfirmId(row.id)}
           >
-            <i className="ki-duotone ki-trash fs-4"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
+            <i className="ki-duotone ki-trash fs-7 text-danger"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
           </button>
         </div>
       ),

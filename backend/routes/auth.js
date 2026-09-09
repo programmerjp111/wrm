@@ -33,4 +33,22 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// GET /api/auth/admins
+router.get('/admins', async (req, res) => {
+  try {
+    const admins = await User.findAll({
+      where: { type: 'admin' },
+      attributes: ['id', 'type', 'first_name', 'last_name', 'email', 'profile_photo'],
+    });
+    res.json(admins.map((u) => ({
+      ...u.toJSON(),
+      profile_photo_url: u.profile_photo
+        ? `${req.protocol}://${req.get('host')}/storage/${u.profile_photo}`
+        : null,
+    })));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 module.exports = router;

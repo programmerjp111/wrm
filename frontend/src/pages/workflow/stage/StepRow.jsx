@@ -43,19 +43,51 @@ export default function StepRow({ step, index, editable, onEdit, onDelete }) {
 
       <div className="flex-grow-1 min-w-0">
         <div className="fw-bold text-dark fs-7">{step.title}</div>
-        {step.note && <div className="text-muted fs-8 mt-1">{step.note}</div>}
+        {/* {step.note && <div className="text-muted fs-8 mt-1">{step.note}</div>} */}
       </div>
 
       <Badge tone={actor?.tone} className="flex-shrink-0">{actor?.label}</Badge>
 
       {editable && (
-        <div className="d-flex align-items-center gap-3 flex-shrink-0">
-          <span className="text-primary fw-semibold fs-7" role="button" onClick={() => onEdit(step)}>
-            Edit
-          </span>
-          <span className="text-muted" role="button" onClick={() => onDelete(step.id)} title="Delete step">
-            <Icon name="cross" className="fs-4" />
-          </span>
+        <div className="d-flex align-items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            className="btn btn-icon border-0 p-0"
+            style={{
+              width: '28px',
+              height: '28px',
+              backgroundColor: '#f1f8ff',
+              borderRadius: '6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#0d6efd',
+              transition: 'all 0.15s ease',
+            }}
+            onClick={() => onEdit(step)}
+            title="Edit step"
+          >
+            <Icon name="pencil" className="fs-7 text-primary" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-icon border-0 p-0"
+            style={{
+              width: '28px',
+              height: '28px',
+              backgroundColor: '#fff0f3',
+              borderRadius: '6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#f1416c',
+              transition: 'all 0.15s ease',
+            }}
+            onClick={() => onDelete(step.id)}
+            title="Delete step"
+          >
+            <Icon name="trash" className="fs-7 text-danger" />
+          </button>
         </div>
       )}
     </div>

@@ -28,8 +28,14 @@ const Stage = sequelize.define('Stage', {
   updatedAt: 'updated_at',
 });
 
+const Step = require('./Step');
+
 Stage.hasMany(Stage, { as: 'options', foreignKey: 'parent_id' });
 Stage.belongsTo(Stage, { as: 'parent', foreignKey: 'parent_id' });
 Stage.belongsTo(User, { as: 'agent', foreignKey: 'agent_id' });
+Stage.hasMany(Step, { as: 'steps', foreignKey: 'stage_id' });
+Stage.hasMany(Step, { as: 'option_steps', foreignKey: 'option_id' });
+Step.belongsTo(Stage, { as: 'stage', foreignKey: 'stage_id' });
+Step.belongsTo(Stage, { as: 'option', foreignKey: 'option_id' });
 
 module.exports = Stage;

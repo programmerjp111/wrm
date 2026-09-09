@@ -10,6 +10,7 @@ const Document = sequelize.define('Document', {
   size: { type: DataTypes.STRING, allowNull: true },
   mime_type: { type: DataTypes.STRING, allowNull: true },
   created_by: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+  option_id: { type: DataTypes.STRING(100), allowNull: true, defaultValue: null },
 }, {
   tableName: 'tbl_documents',
   timestamps: true,

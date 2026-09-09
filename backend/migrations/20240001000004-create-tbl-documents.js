@@ -11,11 +11,13 @@ module.exports = {
       size: { type: Sequelize.STRING, allowNull: true },
       mime_type: { type: Sequelize.STRING, allowNull: true },
       created_by: { type: Sequelize.INTEGER.UNSIGNED, allowNull: true },
+      option_id: { type: Sequelize.INTEGER.UNSIGNED, allowNull: true, defaultValue: null },
       created_at: { type: Sequelize.DATE, allowNull: false },
       updated_at: { type: Sequelize.DATE, allowNull: false },
     });
 
     await queryInterface.addIndex('tbl_documents', ['parent_id']);
+    await queryInterface.addIndex('tbl_documents', ['option_id']);
   },
 
   async down(queryInterface) {

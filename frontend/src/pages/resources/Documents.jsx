@@ -21,14 +21,26 @@ function fileIcon(name = '') {
 }
 
 function ActionBtn({ icon, title, onClick, tone = 'primary' }) {
+  const isDanger = tone === 'danger';
   return (
     <button
       type="button"
       title={title}
-      className={`btn btn-icon btn-sm btn-light-${tone}`}
+      className="btn btn-icon border-0 p-0"
+      style={{
+        width: '28px',
+        height: '28px',
+        backgroundColor: isDanger ? '#fff0f3' : '#f1f8ff',
+        borderRadius: '6px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
     >
-      <i className={`ki-duotone ${icon} fs-5`}><span className="path1" /><span className="path2" /></i>
+      <i className={`ki-duotone ${icon} fs-7 ${isDanger ? 'text-danger' : 'text-primary'}`}>
+        <span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" />
+      </i>
     </button>
   );
 }
@@ -100,6 +112,7 @@ export default function Documents() {
     body.append('name', name);
     body.append('type', 'folder');
     if (currentParentId != null) body.append('parent_id', currentParentId);
+    if (userId) body.append('created_by', userId);
     await fetch('/api/documents', { method: 'POST', body, headers: authHeader });
     setNewFolderMode(false);
     setNewFolderName('');
@@ -118,6 +131,7 @@ export default function Documents() {
         body.append('type', 'file');
         body.append('file', file);
         if (currentParentId != null) body.append('parent_id', currentParentId);
+        if (userId) body.append('created_by', userId);
         const res = await fetch(`/api/documents${currentParentId != null ? `?parent_id=${currentParentId}` : ''}`, { method: 'POST', body, headers: authHeader });
         if (!res.ok) {
           const text = await res.text();
@@ -265,18 +279,18 @@ export default function Documents() {
           {folders.map((f) => (
             <div className="col-sm-6 col-lg-3" key={f.id}>
               <div className="card h-100 cursor-pointer card-hover" onClick={() => openFolder(f)}>
-                <div className="card-body d-flex align-items-start gap-3 py-5">
-                  <i className="ki-duotone ki-folder fs-2x text-warning mt-1" style={{ fontSize: '2rem' }}>
+                <div className="card-body d-flex align-items-center gap-3 py-4">
+                  <i className="ki-duotone ki-folder text-warning" style={{ fontSize: '1.75rem', lineHeight: 1 }}>
                     <span className="path1" /><span className="path2" /><span className="path3" />
                   </i>
                   <div className="flex-grow-1 min-w-0">
                     {renaming === f.id ? (
                       <RenameInput value={f.name} onDone={(name) => commitRename(f.id, name)} />
                     ) : (
-                      <div className="fw-semibold text-dark text-truncate">{f.name}</div>
+                      <div className="fw-semibold text-dark text-truncate fs-7">{f.name}</div>
                     )}
                   </div>
-                  <div className="d-flex gap-1" onClick={(e) => e.stopPropagation()}>
+                  <div className="d-flex gap-1 align-items-center" onClick={(e) => e.stopPropagation()}>
                     {can('documents', 'can_update') && <ActionBtn icon="ki-pencil" title="Rename" onClick={() => setRenaming(f.id)} />}
                     {can('documents', 'can_delete') && <ActionBtn icon="ki-trash" title="Delete" tone="danger" onClick={() => setConfirmId(f.id)} />}
                   </div>
