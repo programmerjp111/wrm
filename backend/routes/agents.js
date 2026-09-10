@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
+const { Op } = require('sequelize');
 const User = require('../models/User');
 const AgentType = require('../models/AgentType');
 const multer = require('../config/multer');
@@ -35,6 +36,17 @@ function formatRow(req, row) {
   };
 }
 
+async function ensureUniqueEmail(email, excludeId = null) {
+  const normalized = (email || '').trim().toLowerCase();
+  if (!normalized) return null;
+
+  const where = { email: normalized };
+  if (excludeId) where.id = { [Op.ne]: Number(excludeId) };
+
+  const existing = await User.findOne({ where });
+  return existing ? 'This email is already in use. Please try another one.' : null;
+}
+
 // GET /api/agents (only type=agent rows)
 router.get('/', async (req, res) => {
   try {
@@ -49,25 +61,53 @@ router.get('/', async (req, res) => {
   }
 });
 
+router.get('/check-email', async (req, res) => {
+  try {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    const excludeId = req.query.exclude_id ? Number(req.query.exclude_id) : null;
+
+    if (!email) return res.json({ exists: false });
+
+    const message = await ensureUniqueEmail(email, excludeId);
+    res.json({ exists: !!message });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // POST /api/agents
 router.post('/', multer.single('profile_photo'), async (req, res) => {
   try {
     const { first_name, last_name, division_id, duty_id,
       agency_number, phone_number, email, instagram, tiktok, bio } = req.body;
+    const normalizedEmail = (email || '').trim().toLowerCase();
+
+    const emailError = await ensureUniqueEmail(normalizedEmail);
+    if (emailError) {
+      return res.status(409).json({ message: emailError });
+    }
 
     const plainPassword = randomPassword();
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    const user = await User.create({
-      type: 'agent',
-      first_name, last_name,
-      division_id: division_id || null, duty_id: duty_id || null,
-      agency_number: agency_number || null, phone_number: phone_number || null,
-      email: email || null,
-      password: hashedPassword,
-      instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
-      profile_photo: null,
-    });
+    let user;
+    try {
+      user = await User.create({
+        type: 'agent',
+        first_name, last_name,
+        division_id: division_id || null, duty_id: duty_id || null,
+        agency_number: agency_number || null, phone_number: phone_number || null,
+        email: normalizedEmail || null,
+        password: hashedPassword,
+        instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
+        profile_photo: null,
+      });
+    } catch (err) {
+      if (err.original?.sqlState === '45000') {
+        return res.status(409).json({ message: 'This email is already in use. Please try another one.' });
+      }
+      throw err;
+    }
 
     if (req.file) {
       const ext = path.extname(req.file.filename);
@@ -131,6 +171,12 @@ router.put('/:id', multer.single('profile_photo'), async (req, res) => {
 
     const { first_name, last_name, division_id, duty_id,
       agency_number, phone_number, email, instagram, tiktok, bio } = req.body;
+    const normalizedEmail = (email || '').trim().toLowerCase();
+
+    const emailError = await ensureUniqueEmail(normalizedEmail, req.params.id);
+    if (emailError) {
+      return res.status(409).json({ message: emailError });
+    }
 
     let profile_photo = user.profile_photo;
 
@@ -143,13 +189,20 @@ router.put('/:id', multer.single('profile_photo'), async (req, res) => {
       profile_photo = `app/public/users/${req.params.id}/profile${ext}`;
     }
 
-    await user.update({
-      first_name, last_name, profile_photo,
-      division_id: division_id || null, duty_id: duty_id || null,
-      agency_number: agency_number || null, phone_number: phone_number || null,
-      email: email || null,
-      instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
-    });
+    try {
+      await user.update({
+        first_name, last_name, profile_photo,
+        division_id: division_id || null, duty_id: duty_id || null,
+        agency_number: agency_number || null, phone_number: phone_number || null,
+        email: normalizedEmail || null,
+        instagram: instagram || null, tiktok: tiktok || null, bio: bio || null,
+      });
+    } catch (err) {
+      if (err.original?.sqlState === '45000') {
+        return res.status(409).json({ message: 'This email is already in use. Please try another one.' });
+      }
+      throw err;
+    }
 
     const full = await User.findByPk(user.id, { include });
     res.json(formatRow(req, full));

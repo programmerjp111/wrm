@@ -4,6 +4,25 @@ const fs = require('fs');
 const multer = require('multer');
 const { Op } = require('sequelize');
 const Message = require('../models/Message');
+const User = require('../models/User');
+
+const eventClients = new Set();
+
+function broadcastMessage(message) {
+  const payload = `event: message\ndata: ${JSON.stringify(message.toJSON ? message.toJSON() : message)}\n\n`;
+  for (const client of eventClients) {
+    const { res, userId, userType } = client;
+    const messageData = message.toJSON ? message.toJSON() : message;
+    const isRecipient = String(messageData.receiver_id) === String(userId)
+      && messageData.receiver_type === userType;
+    const isSender = String(messageData.sender_id) === String(userId)
+      && messageData.sender_type === userType;
+
+    if (isRecipient || isSender) {
+      res.write(payload);
+    }
+  }
+}
 
 // Multer for message attachments
 const storage = multer.diskStorage({
@@ -40,6 +59,30 @@ function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+// GET /api/messages/events?user_id=&user_type=agent
+// Stream messages for the signed-in user without requiring a WebSocket dependency.
+router.get('/events', (req, res) => {
+  const { user_id, user_type = 'agent' } = req.query;
+  if (!user_id) return res.status(400).json({ message: 'user_id required.' });
+
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+  });
+  res.flushHeaders();
+  res.write(': connected\n\n');
+
+  const client = { res, userId: user_id, userType: user_type };
+  eventClients.add(client);
+
+  const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 25000);
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    eventClients.delete(client);
+  });
+});
 
 // GET /api/messages/conversation?sender_id=&sender_type=&receiver_id=&receiver_type=
 // Fetch full conversation between two parties
@@ -169,9 +212,15 @@ router.get('/unread-count/:receiver_id', async (req, res) => {
 // POST /api/messages — Send a message (with optional attachment)
 router.post('/', upload.single('attachment'), async (req, res) => {
   try {
-    const { sender_id, sender_type = 'agent', receiver_id, receiver_type = 'talent', text } = req.body;
+    const { sender_id, receiver_id, text } = req.body;
     if (!sender_id || !receiver_id) return res.status(400).json({ message: 'sender_id and receiver_id required.' });
     if (!text && !req.file) return res.status(400).json({ message: 'Message text or attachment required.' });
+
+    const [sender, receiver] = await Promise.all([
+      User.findByPk(sender_id, { attributes: ['id', 'type'] }),
+      User.findByPk(receiver_id, { attributes: ['id', 'type'] }),
+    ]);
+    if (!sender || !receiver) return res.status(400).json({ message: 'Sender or receiver not found.' });
 
     let attachment_url = null, attachment_type = 'none', attachment_name = null, attachment_size = null;
 
@@ -183,11 +232,15 @@ router.post('/', upload.single('attachment'), async (req, res) => {
     }
 
     const message = await Message.create({
-      sender_id, sender_type, receiver_id, receiver_type,
+      sender_id: sender.id,
+      sender_type: sender.type,
+      receiver_id: receiver.id,
+      receiver_type: receiver.type,
       text: text || null,
       attachment_url, attachment_type, attachment_name, attachment_size,
     });
 
+    broadcastMessage(message);
     res.status(201).json(message);
   } catch (err) {
     res.status(500).json({ message: err.message });

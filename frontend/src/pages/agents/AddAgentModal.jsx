@@ -67,6 +67,22 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
     setErrors((e) => ({ ...e, [field]: '' }));
   }
 
+  async function validateEmailUniqueness(value) {
+    const email = value.trim();
+    if (!email) return '';
+
+    const params = new URLSearchParams({ email });
+    if (agent?.id) params.set('exclude_id', String(agent.id));
+
+    try {
+      const res = await fetch(`/api/agents/check-email?${params.toString()}`);
+      const data = await res.json();
+      return data.exists ? 'This email is already in use. Please try another one.' : '';
+    } catch {
+      return '';
+    }
+  }
+
   function handlePhotoChosen(e) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -84,6 +100,13 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
     if (!form.lastName.trim()) errs.lastName = 'Last name is required.';
     if (!form.division_id) errs.division_id = 'Please select a division.';
     if (!form.duty_id) errs.duty_id = 'Please select a duty.';
+
+    const trimmedEmail = form.email.trim();
+    if (trimmedEmail) {
+      const duplicateEmailError = await validateEmailUniqueness(trimmedEmail);
+      if (duplicateEmailError) errs.email = duplicateEmailError;
+    }
+
     if (Object.values(errs).some(Boolean)) { setErrors(errs); return; }
 
     const fd = new FormData();
@@ -93,7 +116,7 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
     fd.append('duty_id', form.duty_id);
     fd.append('agency_number', form.agencyNumber.trim());
     fd.append('phone_number', form.phone.trim());
-    fd.append('email', form.email.trim());
+    fd.append('email', trimmedEmail.toLowerCase());
     fd.append('bio', form.bio || '');
     fd.append('instagram', cleanHandle(form.instagram));
     fd.append('tiktok', cleanHandle(form.tiktok));
@@ -102,8 +125,12 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
     try {
       await onSubmit(fd);
       toasts.agent.saved(!!agent);
-    } catch {
-      toasts.agent.error();
+    } catch (err) {
+      if (err.message === 'This email is already in use. Please try another one.') {
+        setErrors((prev) => ({ ...prev, email: err.message }));
+      } else {
+        toasts.agent.error();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -197,7 +224,11 @@ export default function AddAgentModal({ open, onClose, onSubmit, agent = null })
           <div>
             <label className="form-label fw-semibold">Email</label>
             <input type="email" className={`form-control ${errors.email ? 'is-invalid' : ''}`} placeholder="e.g. agent@agency.com" value={form.email}
-              onChange={(e) => update('email', e.target.value)} />
+              onChange={(e) => update('email', e.target.value)}
+              onBlur={async (e) => {
+                const msg = await validateEmailUniqueness(e.target.value);
+                if (msg) setErrors((prev) => ({ ...prev, email: msg }));
+              }} />
             {errors.email && <div className="invalid-feedback">{errors.email}</div>}
           </div>
         </div>
