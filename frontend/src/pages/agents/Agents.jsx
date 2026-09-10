@@ -27,6 +27,10 @@ export default function Agents() {
   // ── add ──
   async function handleAdd(formData) {
     const res = await fetch('/api/agents', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      throw new Error(payload.message || 'Unable to add agent.');
+    }
     const agent = await res.json();
     setRows((r) => [agent, ...r]);
     setAddOpen(false);
@@ -35,6 +39,10 @@ export default function Agents() {
   // ── edit ──
   async function handleEdit(formData) {
     const res = await fetch(`/api/agents/${editAgent.id}`, { method: 'PUT', body: formData });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      throw new Error(payload.message || 'Unable to update agent.');
+    }
     const updated = await res.json();
     setRows((r) => r.map((x) => (x.id === updated.id ? updated : x)));
     setEditAgent(null);
@@ -116,7 +124,7 @@ export default function Agents() {
       </div>
 
       {/* Calendly Inline Widget */}
-      <CalendlyEmbed url="https://calendly.com/testuserdd123" />
+      {/* <CalendlyEmbed url="https://calendly.com/testuserdd123" />2 */}
 
       <AddAgentModal open={addOpen} onClose={() => setAddOpen(false)} onSubmit={handleAdd} />
       <AddAgentModal open={!!editAgent} onClose={() => setEditAgent(null)} onSubmit={handleEdit} agent={editAgent} />

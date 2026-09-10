@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import Avatar from '../../components/common/Avatar';
 import EmojiPicker from 'emoji-picker-react';
 import { useAuth } from '../../context/AuthContext';
@@ -24,15 +24,25 @@ export default function Messages() {
   const fileInputRef = useRef(null);
   const emojiRef = useRef(null);
   const bottomRef = useRef(null);
+  const messagesListRef = useRef(null);
+  const pendingInitialScrollRef = useRef(false);
+  const initialPositionedRef = useRef(false);
+  const activeRef = useRef(null);
 
-  const myType = me?.type === 'admin' ? 'agent' : (me?.type || 'agent');
+  const myType = me?.type || 'agent';
 
   function fetchUnread() {
     if (!me) return;
     fetch(`/api/messages/unread-per-sender?receiver_id=${me.id}&receiver_type=${myType}`)
       .then((r) => r.json())
-      .then((data) => { if (data && typeof data === 'object') setUnreadMap(data); })
-      .catch(() => {});
+      .then((data) => {
+        if (data && typeof data === 'object') {
+          const currentThread = activeRef.current;
+          if (currentThread) delete data[currentThread.rawId];
+          setUnreadMap(data);
+        }
+      })
+      .catch(() => { });
   }
 
   function fetchLastMessages() {
@@ -40,7 +50,7 @@ export default function Messages() {
     fetch(`/api/messages/last-per-user?user_id=${me.id}&user_type=${myType}`)
       .then((r) => r.json())
       .then((data) => { if (data && typeof data === 'object') setLastMsgMap(data); })
-      .catch(() => {});
+      .catch(() => { });
   }
 
   // Fetch agents + admins list
@@ -52,36 +62,38 @@ export default function Messages() {
       .then(([apiAgents, apiAdmins]) => {
         const agentThreads = Array.isArray(apiAgents)
           ? apiAgents
-              .filter((a) => !me || a.id !== me.id)
-              .map((a) => ({
-                id: `agent-${a.id}`,
-                rawId: a.id,
-                name: `${a.first_name || ''} ${a.last_name || ''}`.trim() || 'Unnamed Agent',
-                email: a.email || '',
-                duty: a.duty?.name || '',
-                division: a.division?.name || '',
-                role: 'Agent',
-                isAgent: true,
-                isAdmin: false,
-                photo: a.profile_photo_url || null,
-              }))
+            .filter((a) => !me || a.id !== me.id)
+            .map((a) => ({
+              id: `agent-${a.id}`,
+              rawId: a.id,
+              name: `${a.first_name || ''} ${a.last_name || ''}`.trim() || 'Unnamed Agent',
+              email: a.email || '',
+              duty: a.duty?.name || '',
+              division: a.division?.name || '',
+              role: 'Agent',
+              type: a.type || 'agent',
+              isAgent: true,
+              isAdmin: false,
+              photo: a.profile_photo_url || null,
+            }))
           : [];
 
         const adminThreads = Array.isArray(apiAdmins)
           ? apiAdmins
-              .filter((a) => !me || a.id !== me.id)
-              .map((a) => ({
-                id: `admin-${a.id}`,
-                rawId: a.id,
-                name: `${a.first_name || ''} ${a.last_name || ''}`.trim() || 'Admin',
-                email: a.email || '',
-                duty: '',
-                division: '',
-                role: 'Admin',
-                isAgent: false,
-                isAdmin: true,
-                photo: a.profile_photo_url || null,
-              }))
+            .filter((a) => !me || a.id !== me.id)
+            .map((a) => ({
+              id: `admin-${a.id}`,
+              rawId: a.id,
+              name: `${a.first_name || ''} ${a.last_name || ''}`.trim() || 'Admin',
+              email: a.email || '',
+              duty: '',
+              division: '',
+              role: 'Admin',
+              type: a.type || 'admin',
+              isAgent: false,
+              isAdmin: true,
+              photo: a.profile_photo_url || null,
+            }))
           : [];
 
         setThreads([...adminThreads, ...agentThreads]);
@@ -97,6 +109,81 @@ export default function Messages() {
   }, [me]);
 
   const active = threads.find((t) => t.id === activeId) || null;
+  activeRef.current = active;
+
+  // Subscribe to messages for this user so conversations update without polling.
+  useEffect(() => {
+    if (!me) return undefined;
+
+    const source = new EventSource(
+      `/api/messages/events?user_id=${encodeURIComponent(me.id)}&user_type=${encodeURIComponent(myType)}`
+    );
+
+    source.onmessage = async (event) => {
+      const incoming = JSON.parse(event.data);
+      const currentThread = activeRef.current;
+      const partnerId = String(incoming.sender_id) === String(me.id)
+        ? incoming.receiver_id
+        : incoming.sender_id;
+      const isActiveConversation = currentThread
+        && String(partnerId) === String(currentThread.rawId);
+
+      setLastMsgMap((prev) => ({
+        ...prev,
+        [partnerId]: {
+          text: incoming.text || (incoming.attachment_type !== 'none'
+            ? `📎 ${incoming.attachment_name || 'Attachment'}`
+            : ''),
+          created_at: incoming.created_at,
+        },
+      }));
+
+      if (isActiveConversation) {
+        try {
+          const params = new URLSearchParams({
+            sender_id: me.id,
+            sender_type: myType,
+            receiver_id: currentThread.rawId,
+            receiver_type: currentThread.type,
+          });
+          const response = await fetch(`/api/messages/conversation?${params}`);
+          if (!response.ok) throw new Error(`Conversation request failed: ${response.status}`);
+          const latestMessages = await response.json();
+          setMessages(Array.isArray(latestMessages) ? latestMessages : [incoming]);
+        } catch (error) {
+          console.error('Realtime conversation refresh error:', error);
+          setMessages((prev) => (
+            prev.some((message) => String(message.id) === String(incoming.id))
+              ? prev
+              : [...prev, incoming]
+          ));
+        }
+        if (String(incoming.receiver_id) === String(me.id)) {
+          fetch('/api/messages/mark-read', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sender_id: incoming.sender_id,
+              sender_type: incoming.sender_type,
+              receiver_id: me.id,
+              receiver_type: myType,
+            }),
+          }).catch(() => { });
+        }
+      } else if (String(incoming.receiver_id) === String(me.id)) {
+        setUnreadMap((prev) => ({
+          ...prev,
+          [incoming.sender_id]: (prev[incoming.sender_id] || 0) + 1,
+        }));
+      }
+    };
+
+    source.onerror = () => {
+      // EventSource automatically reconnects; polling remains as a fallback.
+    };
+
+    return () => source.close();
+  }, [me, myType]);
 
   // Load conversation when active thread changes
   const loadConversation = useCallback(async (thread) => {
@@ -105,13 +192,30 @@ export default function Messages() {
     try {
       const params = new URLSearchParams({
         sender_id: me.id,
-        sender_type: me.type === 'admin' ? 'agent' : me.type,
+        sender_type: myType,
         receiver_id: thread.rawId,
-        receiver_type: 'agent',
+        receiver_type: thread.type,
       });
       const res = await fetch(`/api/messages/conversation?${params}`);
       const data = await res.json();
-      setMessages(Array.isArray(data) ? data : []);
+      pendingInitialScrollRef.current = true;
+      setMessages((currentMessages) => {
+        const loadedMessages = Array.isArray(data) ? data : [];
+        const byId = new Map(loadedMessages.map((message) => [String(message.id), message]));
+        currentMessages
+          .filter((message) => (
+            [message.sender_id, message.receiver_id]
+              .map(String)
+              .includes(String(me.id))
+            && [message.sender_id, message.receiver_id]
+              .map(String)
+              .includes(String(thread.rawId))
+          ))
+          .forEach((message) => byId.set(String(message.id), message));
+        return [...byId.values()].sort((a, b) => (
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        ));
+      });
 
       // Mark received messages as read
       await fetch('/api/messages/mark-read', {
@@ -119,7 +223,7 @@ export default function Messages() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sender_id: thread.rawId,
-          sender_type: 'agent',
+          sender_type: thread.type,
           receiver_id: me.id,
           receiver_type: myType,
         }),
@@ -139,8 +243,67 @@ export default function Messages() {
     else setMessages([]);
   }, [activeId, active, loadConversation]);
 
-  // Scroll to bottom on new messages
+  // Keep the open conversation in sync even when realtime delivery is unavailable.
   useEffect(() => {
+    if (!me || !active) return undefined;
+
+    let cancelled = false;
+    const refreshActiveConversation = async () => {
+      const params = new URLSearchParams({
+        sender_id: me.id,
+        sender_type: myType,
+        receiver_id: active.rawId,
+        receiver_type: active.type,
+      });
+
+      try {
+        const response = await fetch(`/api/messages/conversation?${params}`);
+        if (!response.ok) throw new Error(`Conversation refresh failed: ${response.status}`);
+        const latestMessages = await response.json();
+        if (!cancelled && Array.isArray(latestMessages)) {
+          setMessages(latestMessages);
+          const currentThread = activeRef.current;
+          if (currentThread) {
+            fetch('/api/messages/mark-read', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                sender_id: currentThread.rawId,
+                sender_type: currentThread.type,
+                receiver_id: me.id,
+                receiver_type: myType,
+              }),
+            }).catch((error) => console.error('Active conversation read update error:', error));
+          }
+          fetchUnread();
+          fetchLastMessages();
+        }
+      } catch (error) {
+        if (!cancelled) console.error('Active conversation refresh error:', error);
+      }
+    };
+
+    const intervalId = setInterval(refreshActiveConversation, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [active, me, myType]);
+
+  // Position a newly opened conversation before the browser paints it.
+  useLayoutEffect(() => {
+    if (!pendingInitialScrollRef.current || msgLoading || !messagesListRef.current) return;
+    messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
+    pendingInitialScrollRef.current = false;
+    initialPositionedRef.current = true;
+  }, [messages, msgLoading]);
+
+  // Keep following new messages after the initial position is set.
+  useEffect(() => {
+    if (initialPositionedRef.current) {
+      initialPositionedRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
@@ -150,9 +313,9 @@ export default function Messages() {
     try {
       const formData = new FormData();
       formData.append('sender_id', me.id);
-      formData.append('sender_type', me.type === 'admin' ? 'agent' : me.type);
+      formData.append('sender_type', myType);
       formData.append('receiver_id', active.rawId);
-      formData.append('receiver_type', 'agent');
+      formData.append('receiver_type', active.type);
       if (draft.trim()) formData.append('text', draft.trim());
       if (attachedFile) formData.append('attachment', attachedFile);
 
@@ -231,7 +394,7 @@ export default function Messages() {
 
   function isMe(msg) {
     return String(msg.sender_id) === String(me?.id) &&
-      (msg.sender_type === me?.type || (me?.type === 'admin' && msg.sender_type === 'agent'));
+      msg.sender_type === myType;
   }
 
   return (
@@ -287,15 +450,30 @@ export default function Messages() {
                 <div
                   key={t.id}
                   role="button"
-                  onClick={() => setActiveId(t.id)}
+                  onClick={() => {
+                    setActiveId(t.id);
+                    setUnreadMap((prev) => {
+                      const next = { ...prev };
+                      delete next[t.rawId];
+                      return next;
+                    });
+                  }}
                   className={`d-flex align-items-center gap-3 p-3 px-4 border-bottom border-secondary border-opacity-25 ${activeId === t.id ? 'bg-light-primary' : ''}`}
-                  style={{ cursor: 'pointer', transition: 'background-color 0.15s ease' }}
+                  style={{
+                    cursor: 'pointer',
+                    height: 74,
+                    minHeight: 74,
+                    maxHeight: 74,
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
+                    transition: 'background-color 0.15s ease',
+                  }}
                 >
                   <Avatar name={t.name} src={t.photo} size={40} />
                   <div className="flex-grow-1 min-w-0">
                     <div className="d-flex align-items-center justify-content-between gap-1 mb-1">
                       <div className="d-flex align-items-center min-w-0 me-1">
-                        <span className={`fs-7 text-truncate fw-semibold ${unreadMap[t.rawId] ? 'text-dark' : 'text-gray-800'}`}>{t.name}</span>
+                        <span className={`fs-7 text-truncate fw-semibold ${activeId !== t.id && unreadMap[t.rawId] ? 'text-dark' : 'text-gray-800'}`}>{t.name}</span>
                         <span
                           className={`badge ms-2 flex-shrink-0 ${t.isAdmin ? 'badge-light-danger border border-danger' : 'badge-light-primary border border-primary'} border-opacity-25`}
                           style={{ fontSize: '10px', padding: '2px 6px', fontWeight: 600 }}
@@ -303,19 +481,25 @@ export default function Messages() {
                           {t.role}
                         </span>
                       </div>
-                      <div className="d-flex flex-column align-items-end gap-1 flex-shrink-0">
-                        {lastMsgMap[t.rawId]?.created_at && (
-                          <span className="fs-9 text-muted">{formatTime(lastMsgMap[t.rawId].created_at)}</span>
-                        )}
-                        {unreadMap[t.rawId] > 0 && (
-                          <span className="badge badge-circle badge-danger" style={{ minWidth: 20, height: 20, fontSize: '10px' }}>
-                            {unreadMap[t.rawId]}
-                          </span>
-                        )}
-                      </div>
+                      {lastMsgMap[t.rawId]?.created_at && (
+                        <span className="fs-9 text-muted flex-shrink-0">{formatTime(lastMsgMap[t.rawId].created_at)}</span>
+                      )}
                     </div>
-                    <div className={`fs-8 text-truncate ${unreadMap[t.rawId] ? 'fw-semibold text-dark' : 'text-muted'}`}>
-                      {lastMsgMap[t.rawId]?.text || t.email || t.role}
+                    <div className="d-flex align-items-center justify-content-between gap-2">
+                      <div
+                        className={`fs-8 text-truncate min-w-0 flex-grow-1 ${activeId !== t.id && unreadMap[t.rawId] ? 'fw-semibold text-dark' : 'text-muted'}`}
+                        style={{ lineHeight: '18px' }}
+                      >
+                        {lastMsgMap[t.rawId]?.text || t.email || t.role}
+                      </div>
+                      {activeId !== t.id && unreadMap[t.rawId] > 0 && (
+                        <span
+                          className="badge badge-circle badge-danger flex-shrink-0"
+                          style={{ minWidth: 20, height: 20, fontSize: '10px', padding: '0 4px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          {unreadMap[t.rawId]}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -347,7 +531,7 @@ export default function Messages() {
             </div>
 
             {/* Messages */}
-            <div className="flex-grow-1 overflow-auto p-4 d-flex flex-column gap-3">
+            <div ref={messagesListRef} className="flex-grow-1 overflow-auto p-4 d-flex flex-column gap-3">
               {msgLoading ? (
                 <div className="d-flex align-items-center justify-content-center h-100 text-muted fs-7">Loading messages…</div>
               ) : messages.length === 0 ? (

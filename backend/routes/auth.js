@@ -8,7 +8,8 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
     if (!email || !password) return res.status(400).json({ message: 'Email and password required.' });
 
-    const user = await User.findOne({ where: { email } });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ where: { email: normalizedEmail } });
     if (!user) return res.status(401).json({ message: 'Invalid credentials.' });
 
     const valid = await bcrypt.compare(password, user.password);
