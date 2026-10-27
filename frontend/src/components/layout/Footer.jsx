@@ -2,7 +2,6 @@ export default function Footer() {
   return (
     <div style={{
       textAlign: 'center',
-      // padding: '0px 0',
       borderTop: '1px solid #e9ecef',
       backgroundColor: '#ffffff',
     }}>

@@ -30,7 +30,8 @@ router.post('/login', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('Login error:', err);
+    res.status(500).json({ message: err.message || err.original?.message || 'Database connection error' });
   }
 });
 
@@ -48,7 +49,8 @@ router.get('/admins', async (req, res) => {
         : null,
     })));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('Login error:', err);
+    res.status(500).json({ message: err.message || err.original?.message || 'Database connection error' });
   }
 });
 
