@@ -1,12 +1,3 @@
-<<<<<<< HEAD
-import PageHeader from '../../components/common/PageHeader';
-import DataTable from '../../components/tables/DataTable';
-import Avatar from '../../components/common/Avatar';
-import Badge from '../../components/common/Badge';
-import { agents } from '../../mock/agents';
-
-export default function Agents() {
-=======
 import { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import { toasts } from '../../utils/toasts';
@@ -64,25 +55,10 @@ export default function Agents() {
     toasts.agent.deleted();
   }
 
->>>>>>> staging
   const columns = [
     {
       key: 'name', label: 'Name', render: (row) => (
         <div className="d-flex align-items-center">
-<<<<<<< HEAD
-          <Avatar name={row.name} size={35} className="me-3" />
-          <span className="fw-semibold text-dark">{row.name}</span>
-        </div>
-      ),
-    },
-    { key: 'email', label: 'Email' },
-    { key: 'division', label: 'Division' },
-    { key: 'duty', label: 'Duty' },
-    { key: 'load', label: 'Talent load', render: (row) => row.load ?? '—' },
-    { key: 'status', label: 'Status', render: (row) => (
-      <Badge tone={row.status === 'Active' ? 'success' : 'warning'}>{row.status}</Badge>
-    ) },
-=======
           <Avatar name={`${row.first_name} ${row.last_name}`} src={row.profile_photo_url} size={35} className="me-3" />
           <span className="fw-semibold text-dark">{row.first_name} {row.last_name}</span>
         </div>
@@ -117,7 +93,6 @@ export default function Agents() {
         </div>
       ),
     },
->>>>>>> staging
   ];
 
   return (
@@ -125,30 +100,15 @@ export default function Agents() {
       <PageHeader
         title="Agents"
         description="Everyone who works talent, bookings and accounts across the agency."
-<<<<<<< HEAD
-        actions={<button type="button" className="btn btn-primary">+ Add Agent</button>}
-=======
         actions={
           <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
             + Add Agent
           </button>
         }
->>>>>>> staging
       />
 
       <div className="card">
         <div className="card-body">
-<<<<<<< HEAD
-          <DataTable
-            columns={columns}
-            data={agents}
-            searchable
-            searchKeys={['name', 'email', 'division', 'duty']}
-            searchPlaceholder="Search agents"
-          />
-        </div>
-      </div>
-=======
           {loading ? (
             <div className="text-center py-10 text-muted">Loading…</div>
           ) : (
@@ -173,7 +133,6 @@ export default function Agents() {
         onConfirm={() => { handleDelete(confirmId); setConfirmId(null); }}
         onCancel={() => setConfirmId(null)}
       />
->>>>>>> staging
     </div>
   );
 }

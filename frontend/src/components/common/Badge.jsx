@@ -2,8 +2,6 @@ const TONE_ALIASES = { muted: 'secondary', pink: 'danger' };
 
 export default function Badge({ tone = 'primary', children, className = '' }) {
   const resolved = TONE_ALIASES[tone] || tone;
-<<<<<<< HEAD
-=======
   if (resolved === 'dark') {
     return (
       <span
@@ -36,7 +34,6 @@ export default function Badge({ tone = 'primary', children, className = '' }) {
       </span>
     );
   }
->>>>>>> staging
   return (
     <span className={`badge badge-light-${resolved} fw-bold ${className}`}>
       {children}

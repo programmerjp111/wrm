@@ -1,11 +1,3 @@
-<<<<<<< HEAD
-export default function Modal({ open, onClose, title, children, footer, width = 650 }) {
-  if (!open) return null;
-
-  return (
-    <>
-      <div className="modal fade show d-block" tabIndex={-1} role="dialog">
-=======
 import { useEffect } from 'react';
 
 export default function Modal({ open, onClose, title, children, footer, width = 650, drawer = false, disableClose = false, zIndex, backdropZIndex, bodyClassName }) {
@@ -60,19 +52,13 @@ export default function Modal({ open, onClose, title, children, footer, width = 
   return (
     <>
       <div className="modal fade show d-block" tabIndex={-1} role="dialog" style={{ zIndex: modalZIndex }}>
->>>>>>> staging
         <div className="modal-dialog modal-dialog-centered" style={{ maxWidth: width }}>
           <div className="modal-content">
             <div className="modal-header">
               <h2 className="fw-bold m-0">{title}</h2>
               <div
-<<<<<<< HEAD
-                className="btn btn-icon btn-sm btn-active-icon-primary"
-                onClick={onClose}
-=======
                 className={`btn btn-icon btn-sm btn-active-icon-primary ${disableClose ? 'disabled opacity-50' : ''}`}
                 onClick={disableClose ? undefined : onClose}
->>>>>>> staging
                 role="button"
                 aria-label="Close"
               >
@@ -82,20 +68,12 @@ export default function Modal({ open, onClose, title, children, footer, width = 
                 </i>
               </div>
             </div>
-<<<<<<< HEAD
-            <div className="modal-body px-5 my-7">{children}</div>
-=======
             <div className={`modal-body ${bodyClassName || 'px-5 my-7'}`}>{children}</div>
->>>>>>> staging
             {footer && <div className="modal-footer">{footer}</div>}
           </div>
         </div>
       </div>
-<<<<<<< HEAD
-      <div className="modal-backdrop fade show" onClick={onClose}></div>
-=======
       <div className="modal-backdrop fade show" style={{ zIndex: bgZIndex }} onClick={disableClose ? undefined : onClose}></div>
->>>>>>> staging
     </>
   );
 }

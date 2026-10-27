@@ -1,12 +1,3 @@
-<<<<<<< HEAD
-import { useNavigate } from 'react-router-dom';
-import PageHeader from '../../components/common/PageHeader';
-import Badge from '../../components/common/Badge';
-import { workflows } from '../../mock/workflow';
-
-export default function Workflow() {
-  const navigate = useNavigate();
-=======
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toasts } from '../../utils/toasts';
@@ -42,22 +33,17 @@ export default function Workflow() {
     load();
     toasts.workflow.deleted();
   }
->>>>>>> staging
 
   return (
     <div>
       <PageHeader
         title="Workflows"
         description="A published workflow is locked — talent are running on it, so it can be viewed but never edited. To change anything, duplicate it into a new draft and publish that."
-<<<<<<< HEAD
-        actions={<button type="button" className="btn btn-primary">+ New workflow</button>}
-=======
         actions={
           <button type="button" className="btn btn-primary" onClick={() => { setEditWorkflow(null); setDrawerOpen(true); }}>
             + New workflow
           </button>
         }
->>>>>>> staging
       />
 
       <div className="row g-4">
@@ -72,27 +58,6 @@ export default function Workflow() {
               <div className="card-body d-flex flex-column">
                 <div className="d-flex align-items-center gap-2 mb-2">
                   <span className="fw-bold text-dark flex-grow-1">{w.name}</span>
-<<<<<<< HEAD
-                  <Badge tone={w.status === 'Published' ? 'success' : 'primary'}>{w.status}</Badge>
-                </div>
-                <div className="text-muted fs-7">{w.size}</div>
-                <div className="text-muted fs-8 mt-1">{w.talent} {w.note && `· ${w.note}`}</div>
-                <div className="text-muted fs-9 mt-1">Last updated {w.updated}</div>
-
-                {w.missing && (
-                  <div className="d-flex flex-wrap gap-1 mt-3">
-                    {w.missing.map((m) => (
-                      <span key={m} className="badge badge-light-warning fs-9">{m} — missing</span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="d-flex align-items-center gap-3 mt-auto pt-3 border-top border-secondary border-opacity-25">
-                  <span className="fs-7 text-primary fw-semibold">
-                    {w.locked ? 'View board' : 'Edit board'}
-                  </span>
-                  <span className="fs-7 text-muted">Version history</span>
-=======
                   <Badge tone={w.status === 'published' ? 'success' : 'primary'}>
                     {w.status === 'published' ? 'Published' : 'Draft'}
                   </Badge>
@@ -124,15 +89,12 @@ export default function Workflow() {
                       <i className="ki-duotone ki-trash fs-7 text-danger"><span className="path1" /><span className="path2" /><span className="path3" /><span className="path4" /><span className="path5" /></i>
                     </button>
                   </span>
->>>>>>> staging
                 </div>
               </div>
             </div>
           </div>
         ))}
       </div>
-<<<<<<< HEAD
-=======
 
       <WorkflowFormDrawer
         open={drawerOpen}
@@ -147,7 +109,6 @@ export default function Workflow() {
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
->>>>>>> staging
     </div>
   );
 }

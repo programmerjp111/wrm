@@ -9,11 +9,7 @@ export default function Avatar({ name, src, size = 40, className = '' }) {
       title={name}
     >
       {src ? (
-<<<<<<< HEAD
-        <img src={src} alt={name} />
-=======
         <img src={src} alt={name} style={{ objectFit: 'cover' }} />
->>>>>>> staging
       ) : (
         <span className="symbol-label bg-light-primary text-primary fw-bold">
           {initials}
