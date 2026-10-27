@@ -6,7 +6,10 @@ import App from './App.jsx';
 // Direct all /api requests to the backend server (e.g. http://192.168.1.27:5000/api)
 const rawApiUrl = import.meta.env.VITE_API_URL;
 const API_BASE = rawApiUrl
-  ? rawApiUrl.replace(/\/$/, '')
+  ? (() => {
+      const base = rawApiUrl.replace(/\/$/, '');
+      return base.endsWith('/api') ? base : `${base}/api`;
+    })()
   : `${window.location.protocol}//${window.location.hostname}/api`;
 
 const originalFetch = window.fetch;

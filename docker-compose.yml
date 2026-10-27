@@ -25,6 +25,7 @@ services:
       context: ./frontend
       args:
         VITE_DROPBOX_SIGN_CLIENT_ID: ${VITE_DROPBOX_SIGN_CLIENT_ID:-}
+        VITE_API_URL: ${VITE_API_URL:-}
     restart: unless-stopped
     ports:
       - "${FRONTEND_PORT:-5002}:80"
