@@ -4,29 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-<<<<<<< HEAD
-<<<<<<< HEAD
     "dev": "vite",
     "build": "vite build",
-=======
-    "dev": "node api.js && vite",
-    "build": "node api.js && vite build",
->>>>>>> 60c8de5a58c383d4b0feafd00689b5230f766e62
-=======
-    "dev": "vite",
-    "build": "vite build",
->>>>>>> staging
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
-<<<<<<< HEAD
-    "@dnd-kit/core": "^6.3.1",
-    "@dnd-kit/sortable": "^10.0.0",
-    "@dnd-kit/utilities": "^3.2.2",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-=======
     "@ckeditor/ckeditor5-react": "^11.2.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
@@ -38,7 +21,6 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hot-toast": "^2.6.0",
->>>>>>> staging
     "react-router-dom": "^7.18.2"
   },
   "devDependencies": {
