@@ -17,7 +17,7 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
 
   async function persistTemplateToDb(tId, tUrl, docIdParam) {
     try {
-      await fetch('http://localhost:5000/api/dropbox-sign/save-template', {
+      await fetch('/api/dropbox-sign/save-template', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -135,7 +135,7 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
       }
       formData.append('title', fileName || 'Wilhelmina NDA Agreement');
 
-      const res = await fetch('http://localhost:5000/api/dropbox-sign/create-embedded-draft', {
+      const res = await fetch('/api/dropbox-sign/create-embedded-draft', {
         method: 'POST',
         body: formData,
       });
