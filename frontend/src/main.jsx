@@ -7,7 +7,7 @@ import App from './App.jsx';
 const rawApiUrl = import.meta.env.VITE_API_URL;
 const API_BASE = rawApiUrl
   ? rawApiUrl.replace(/\/$/, '')
-  : `${window.location.protocol}//${window.location.hostname}:5000/api`;
+  : `${window.location.protocol}//${window.location.hostname}/api`;
 
 const originalFetch = window.fetch;
 window.fetch = function (input, init) {
