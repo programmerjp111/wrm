@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./deploy.sh staging   # uses env file .env.staging, branch "staging"
-#   ./deploy.sh production # uses .env.production, branch "main"
+#   ./deploy.sh production # uses .env, branch "main"
 #
 set -euo pipefail
 
@@ -12,18 +12,14 @@ BRANCH="${BRANCH:-}"
 
 case "$ENVIRONMENT" in
   staging)
-    APP_DIR="${APP_DIR:-/var/www/html/wrm}"
+    APP_DIR="${APP_DIR:-/var/www/html/wrm-staging}"
     BRANCH="${BRANCH:-staging}"
     ENV_FILE=".env.staging"
-    FRONTEND_PORT="${FRONTEND_PORT:-5183}"
-    BACKEND_PORT="${BACKEND_PORT:-5003}"
     ;;
   production)
     APP_DIR="${APP_DIR:-/var/www/wrm}"
     BRANCH="${BRANCH:-main}"
     ENV_FILE=".env"
-    FRONTEND_PORT="${FRONTEND_PORT:-5173}"
-    BACKEND_PORT="${BACKEND_PORT:-5000}"
     ;;
   *)
     echo "Usage: $0 [staging|production]"
@@ -42,9 +38,9 @@ if [ ! -d ".git" ]; then
   git clone "$REPO_URL" .
 fi
 
-git fetch origin
+git fetch origin --prune
 git checkout "$BRANCH"
-git pull --ff-only origin "$BRANCH"
+git reset --hard "origin/$BRANCH"
 
 if [ -f "$ENV_FILE" ]; then
   cp "$ENV_FILE" .env
@@ -54,7 +50,15 @@ else
   exit 1
 fi
 
-echo "==> Building and starting containers"
+# Load chosen ports from .env
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
+BACKEND_PORT="${BACKEND_PORT:-5000}"
+FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+
+echo "==> Building and starting containers (backend:$BACKEND_PORT frontend:$FRONTEND_PORT)"
 docker compose build --no-cache
 docker compose up -d
 
@@ -77,6 +81,6 @@ else
 fi
 
 echo "==> Deploy complete"
-echo "Production domains:"
-echo "  Frontend -> http://wrm.dynamicdreamz.com (proxy to 127.0.0.1:$FRONTEND_PORT)"
-echo "  Backend  -> http://wrmadmin.dynamicdreamz.com (proxy to 127.0.0.1:$BACKEND_PORT)"
+echo "Adjust your reverse proxy/Nginx to:"
+echo "  Frontend -> http://127.0.0.1:${FRONTEND_PORT}"
+echo "  Backend  -> http://127.0.0.1:${BACKEND_PORT}"
