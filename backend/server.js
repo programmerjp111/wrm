@@ -4,11 +4,12 @@ const cors = require('cors');
 const sequelize = require('./config/database');
 const path = require('path');
 
+const corsOrigins = process.env.FRONTEND_URL
+  ? [process.env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173']
+  : true;
+
 const app = express();
-app.use(cors({
-  origin: true,
-  credentials: true,
-}));
+app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(express.json());
 
 // serve uploaded files
@@ -40,13 +41,27 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
 });
 
-server.on('error', (err) => {
-  console.error('Server error:', err);
-});
+const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
 
 sequelize.authenticate()
   .then(() => {
     console.log('DB connected');
+    const server = app.listen(PORT, HOST, () => console.log(`Server running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        console.warn(`Port ${PORT} is already in use. Freeing port ${PORT} and restarting...`);
+        const { exec } = require('child_process');
+        exec(`fuser -k ${PORT}/tcp || kill -9 $(lsof -t -i:${PORT})`, (execErr) => {
+          setTimeout(() => {
+            server.listen(PORT, HOST, () => console.log(`Server running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+          }, 500);
+        });
+      } else {
+        console.error('Server error:', err);
+      }
+    });
   })
   .catch((err) => {
     console.error('DB connection failed:', err.message || err);
