@@ -12,7 +12,7 @@ BRANCH="${BRANCH:-}"
 
 case "$ENVIRONMENT" in
   staging)
-    APP_DIR="${APP_DIR:-/var/www/wrm-staging}"
+    APP_DIR="${APP_DIR:-/var/www/html/wrm}"
     BRANCH="${BRANCH:-staging}"
     ENV_FILE=".env.staging"
     FRONTEND_PORT="${FRONTEND_PORT:-5183}"
