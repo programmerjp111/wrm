@@ -47,7 +47,11 @@ export const stageStatusBadge = {
 
 export const stepActors = {
   talent: { label: 'Talent', tone: 'primary' },
+<<<<<<< HEAD
   agent: { label: 'Agent', tone: 'secondary' },
+=======
+  agent: { label: 'Agent', tone: 'dark' },
+>>>>>>> staging
   system: { label: 'System', tone: 'success' },
 };
 
@@ -60,7 +64,14 @@ export const stepKinds = {
   provide_access: { label: 'Provide Access', defaultActor: 'talent' },
   talent_confirmation: { label: 'Talent Confirmation', defaultActor: 'talent' },
   calendly: { label: 'Calendly', defaultActor: 'talent' },
+<<<<<<< HEAD
   upload_files: { label: 'Upload Files', defaultActor: 'talent' },
+=======
+  vimeo: { label: 'Vimeo', defaultActor: 'talent' },
+  view_resources: { label: 'View Resources', defaultActor: 'talent' },
+  upload_files: { label: 'Upload Files', defaultActor: 'talent' },
+  complete_quiz: { label: 'Complete Quiz', defaultActor: 'talent' },
+>>>>>>> staging
   mark_attendance: { label: 'Mark Attendance', defaultActor: 'agent' },
   assign_agent: { label: 'Assign Agent', defaultActor: 'agent' },
   agent_approval: { label: 'Agent Approval', defaultActor: 'agent' },

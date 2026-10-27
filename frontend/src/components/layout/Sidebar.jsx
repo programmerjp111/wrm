@@ -15,7 +15,11 @@ export default function Sidebar({ className = '' }) {
     <div id="kt_app_sidebar" className={`app-sidebar flex-column ${className}`}>
       <div
         className="app-sidebar-logo px-6 d-flex align-items-center justify-content-center position-relative"
+<<<<<<< HEAD
         style={{ height: 90, flexShrink: 0 }}
+=======
+        style={{ flexShrink: 0 }}
+>>>>>>> staging
       >
         <img
           src="/assets/media/logos/wlogo_white.png"

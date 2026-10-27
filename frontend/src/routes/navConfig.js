@@ -1,3 +1,10 @@
+<<<<<<< HEAD
+=======
+export function pathToModuleKey(to) {
+  return to.replace(/^\//, '').replace(/-/g, '_');
+}
+
+>>>>>>> staging
 export const navGroups = [
   {
     label: 'Overview',
