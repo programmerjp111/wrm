@@ -5,7 +5,10 @@ const sequelize = require('./config/database');
 const path = require('path');
 
 const app = express();
-app.use(cors());
+app.use(cors({
+  origin: true,
+  credentials: true,
+}));
 app.use(express.json());
 
 // serve uploaded files
