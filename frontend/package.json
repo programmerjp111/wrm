@@ -4,8 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+<<<<<<< HEAD
     "dev": "vite",
     "build": "vite build",
+=======
+    "dev": "node api.js && vite",
+    "build": "node api.js && vite build",
+>>>>>>> 60c8de5a58c383d4b0feafd00689b5230f766e62
     "lint": "oxlint",
     "preview": "vite preview"
   },
