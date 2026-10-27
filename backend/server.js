@@ -2,7 +2,6 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const sequelize = require('./config/database');
-
 const path = require('path');
 
 const app = express();
@@ -31,27 +30,21 @@ app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/messages', require('./routes/messages'));
 
-
-
 const PORT = process.env.PORT || 5000;
+
+// Bind to 0.0.0.0 immediately so Render port detection and health checks succeed
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+server.on('error', (err) => {
+  console.error('Server error:', err);
+});
 
 sequelize.authenticate()
   .then(() => {
     console.log('DB connected');
-    const server = app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-
-    server.on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.warn(`Port ${PORT} is already in use. Freeing port ${PORT} and restarting...`);
-        const { exec } = require('child_process');
-        exec(`fuser -k ${PORT}/tcp || kill -9 $(lsof -t -i:${PORT})`, (execErr) => {
-          setTimeout(() => {
-            server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-          }, 500);
-        });
-      } else {
-        console.error('Server error:', err);
-      }
-    });
   })
-  .catch((err) => console.error('DB connection failed:', err));
+  .catch((err) => {
+    console.error('DB connection failed:', err.message || err);
+  });
