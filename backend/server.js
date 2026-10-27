@@ -5,12 +5,8 @@ const sequelize = require('./config/database');
 
 const path = require('path');
 
-const corsOrigins = process.env.FRONTEND_URL
-  ? [process.env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173']
-  : true;
-
 const app = express();
-app.use(cors({ origin: corsOrigins, credentials: true }));
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 // serve uploaded files
