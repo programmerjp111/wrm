@@ -249,6 +249,7 @@ export default function StageDetail() {
         showDocToTalentOnceSigned: data.showDocToTalentOnceSigned,
         templateName: data.templateName,
         selectedDbDocId: data.selectedDbDocId,
+        ...(data.settings || {}),
       },
     };
 

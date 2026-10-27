@@ -32,6 +32,7 @@ function formatStepsToGroups(stepsList = []) {
       outcomes,
       conditions,
       ...settings,
+      settings,
       sort_order: st.sort_order ?? idx,
       group_name: groupName,
     });

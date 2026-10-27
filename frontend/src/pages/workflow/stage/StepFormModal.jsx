@@ -2,8 +2,8 @@ import { useEffect, useState, useRef } from 'react';
 import Modal from '../../../components/modals/Modal';
 import { toasts } from '../../../utils/toasts';
 import RichTextEditor from '../../../components/common/RichTextEditor';
-import ActionConfigModal from './ActionConfigModal';
 import DropboxSignEmbeddedEditorModal from './DropboxSignEmbeddedEditorModal';
+
 
 export const STEP_TYPES = [
   // TALENT SIDE
@@ -13,12 +13,10 @@ export const STEP_TYPES = [
     title: 'View Content',
     badge: 'Talent',
     description: 'A title and HTML content the talent reads in the app.',
-    defaultTitle: 'View NDA Content',
-    fieldLabel: 'HTML content',
-    defaultFieldValue: 'Rich text editor',
+    defaultTitle: 'View Content',
     defaultOutcomes: [
       {
-        id: 'out-1',
+        id: 'out-view-1',
         title: 'Talent opens it',
         checked: true,
         actions: ['Record a date', 'Open the next step'],
@@ -32,8 +30,6 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'Upload a document, place the fields in Dropbox, and the talent signs there.',
     defaultTitle: 'Sign NDA Document & Submit',
-    fieldLabel: 'Document URL / Dropbox Fields',
-    defaultFieldValue: 'Dropbox document link',
     defaultOutcomes: [
       {
         id: 'out-sign-1',
@@ -51,8 +47,25 @@ export const STEP_TYPES = [
         actions: [
           'Store the signed PDF on the profile and in Signed documents',
           'Notify the assigned agent',
-          'Add an approval task to My to-do',
-          'Unlock the agent approval step',
+        ],
+      },
+      {
+        id: 'out-sign-appr',
+        title: 'Approve document',
+        checked: true,
+        actions: [
+          'Record approval date',
+          'Complete the stage — the next stage opens automatically',
+        ],
+      },
+      {
+        id: 'out-sign-rej',
+        title: 'Reject document',
+        checked: true,
+        actions: [
+          "Capture the agent's reason (required)",
+          'Send email with the reason',
+          'Reopen this step for the talent',
         ],
       },
       {
@@ -65,29 +78,24 @@ export const STEP_TYPES = [
           'Send push notification',
         ],
       },
-      {
-        id: 'out-sign-4',
-        title: 'Second signer required',
-        checked: true,
-        actions: [
-          'Email the guardian a signing link',
-          'Hold the step until every signature is in',
-        ],
-      },
     ],
   },
   {
     key: 'provide_access',
     actor: 'talent',
-    title: 'Provide Access / Details',
+    title: 'Provide Access',
     badge: 'Talent',
     description: 'Credentials or details the agency hands over, as named fields.',
     defaultTitle: 'Portfolio Pad Access',
-    fieldLabel: 'Fields',
-    defaultFieldValue: 'Name · type · value — add as many as needed',
-    secondFieldLabel: 'Description',
-    defaultSecondFieldValue: 'Use these details to log in',
-    defaultOutcomes: [],
+    defaultSecondFieldValue: 'Use these details to log in to Portfolio Pad',
+    defaultOutcomes: [
+      {
+        id: 'out-acc-1',
+        title: 'Talent views credentials',
+        checked: true,
+        actions: ['Open the next step'],
+      },
+    ],
   },
   {
     key: 'talent_confirmation',
@@ -96,19 +104,17 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'The talent confirms they did something outside the app.',
     defaultTitle: 'Confirm Profile Setup',
-    fieldLabel: 'Description',
-    defaultFieldValue: 'Confirm your profile is complete',
-    secondFieldLabel: 'Button text',
-    defaultSecondFieldValue: 'I have completed this',
+    defaultSecondFieldValue: 'Confirm your profile is complete and photo is uploaded',
+    defaultButtonText: 'I have completed this',
     defaultOutcomes: [
       {
-        id: 'out-1',
-        title: 'Talent checks the box',
+        id: 'out-tc-1',
+        title: 'Talent confirms',
         checked: true,
-        actions: ['Notify the assigned agent to verify', 'Add an approval task to My to-do'],
+        actions: ['Notify the assigned agent to verify', 'Open the next step'],
       },
       {
-        id: 'out-2',
+        id: 'out-tc-2',
         title: 'Agent rejects the confirmation',
         checked: true,
         actions: ['Send email with the reason', 'Reopen the checkbox'],
@@ -122,11 +128,22 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'Booking link the talent opens to pick a session.',
     defaultTitle: 'Book Your Seminar',
-    secondFieldLabel: 'Description',
     defaultSecondFieldValue: 'Pick the session that suits you',
-    fieldLabel: 'Link',
     defaultFieldValue: 'https://calendly.com/...',
-    defaultOutcomes: [],
+    defaultOutcomes: [
+      {
+        id: 'out-cal-1',
+        title: 'Talent books session',
+        checked: true,
+        actions: ['Record a date', 'Open the next step'],
+      },
+      {
+        id: 'out-cal-2',
+        title: 'Talent selects cannot attend',
+        checked: true,
+        actions: ['Notify the assigned agent', 'Add a task to My to-do'],
+      },
+    ],
   },
   {
     key: 'vimeo',
@@ -135,11 +152,22 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'Hosted video the talent watches in the app.',
     defaultTitle: 'Watch the Orientation',
-    secondFieldLabel: 'Description',
     defaultSecondFieldValue: 'Watch the full recording',
-    fieldLabel: 'Link',
     defaultFieldValue: 'https://vimeo.com/...',
-    defaultOutcomes: [],
+    defaultOutcomes: [
+      {
+        id: 'out-vim-1',
+        title: 'Talent watches video',
+        checked: true,
+        actions: ['Record a date', 'Open the next step'],
+      },
+      {
+        id: 'out-vim-2',
+        title: 'Talent selects cannot attend',
+        checked: true,
+        actions: ['Notify the assigned agent'],
+      },
+    ],
   },
   {
     key: 'view_resources',
@@ -148,9 +176,14 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'Files or folders the talent can open and keep.',
     defaultTitle: 'Workshop Materials',
-    fieldLabel: 'Files',
-    defaultFieldValue: 'Folder, images, video, PDF',
-    defaultOutcomes: [],
+    defaultOutcomes: [
+      {
+        id: 'out-res-1',
+        title: 'Talent opens resources',
+        checked: true,
+        actions: ['Open the next step'],
+      },
+    ],
   },
   {
     key: 'upload_files',
@@ -159,25 +192,22 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'A file request with its own counter and review state.',
     defaultTitle: 'Upload Your Homework',
-    secondFieldLabel: 'Description',
-    defaultSecondFieldValue: 'Follow the guide before shooting',
-    fieldLabel: 'Allowed types',
-    defaultFieldValue: 'Zip · Video · Images · PDF',
+    defaultSecondFieldValue: 'Follow the guide before shooting your digitals',
     defaultOutcomes: [
       {
-        id: 'out-1',
-        title: 'Talent submits',
+        id: 'out-up-1',
+        title: 'Talent submits files',
         checked: true,
         actions: ['Notify the assigned agent', 'Add a review task to My to-do'],
       },
       {
-        id: 'out-2',
+        id: 'out-up-2',
         title: 'Agent approves',
         checked: true,
         actions: ['Complete the step', 'Open the next step', 'Store files to the profile'],
       },
       {
-        id: 'out-3',
+        id: 'out-up-3',
         title: 'Agent declines',
         checked: true,
         actions: ['Send the reshoot email', 'Reopen this upload', 'Send push notification'],
@@ -191,11 +221,27 @@ export const STEP_TYPES = [
     badge: 'Talent',
     description: 'Questions the talent answers in the app.',
     defaultTitle: 'Workshop Quiz',
-    secondFieldLabel: 'Description',
-    defaultSecondFieldValue: 'Answer after the workshop',
-    fieldLabel: 'Questions',
-    defaultFieldValue: 'Short · Long · Multiple choice · Single choice · True/False · File upload',
-    defaultOutcomes: [],
+    defaultSecondFieldValue: 'Answer after completing the workshop',
+    defaultOutcomes: [
+      {
+        id: 'out-qz-1',
+        title: 'Talent submits quiz',
+        checked: true,
+        actions: ['Notify the assigned agent', 'Add a review task to My to-do'],
+      },
+      {
+        id: 'out-qz-2',
+        title: 'Agent approves quiz',
+        checked: true,
+        actions: ['Complete the step', 'Open the next step'],
+      },
+      {
+        id: 'out-qz-3',
+        title: 'Agent rejects quiz',
+        checked: true,
+        actions: ['Send email with quiz score/feedback', 'Reopen the quiz'],
+      },
+    ],
   },
   // AGENT SIDE
   {
@@ -205,9 +251,15 @@ export const STEP_TYPES = [
     badge: 'Agent',
     description: 'Puts a named agent on this step and, if needed, the details they must supply.',
     defaultTitle: 'Assign Workshop Agent',
-    secondFieldLabel: 'Description',
     defaultSecondFieldValue: 'Who runs this session for the talent',
-    defaultOutcomes: [],
+    defaultOutcomes: [
+      {
+        id: 'out-aa-1',
+        title: 'Agent assigned',
+        checked: true,
+        actions: ['Notify the assigned agent', 'Open the next step'],
+      },
+    ],
   },
   {
     key: 'mark_attendance',
@@ -216,11 +268,21 @@ export const STEP_TYPES = [
     badge: 'Agent',
     description: 'Agent records whether the talent turned up.',
     defaultTitle: 'Mark Attendance',
-    secondFieldLabel: 'Description',
     defaultSecondFieldValue: 'Record attendance after the session',
-    fieldLabel: 'Outcomes',
-    defaultFieldValue: 'Attend / Not attend — each with its own actions',
-    defaultOutcomes: [],
+    defaultOutcomes: [
+      {
+        id: 'out-att-1',
+        title: 'Talent attended',
+        checked: true,
+        actions: ['Record attendance date', 'Open the next step', 'Complete the stage'],
+      },
+      {
+        id: 'out-att-2',
+        title: 'Talent did not attend',
+        checked: true,
+        actions: ['Notify the assigned agent', 'Send reminder email', 'Hold the talent in this stage'],
+      },
+    ],
   },
   {
     key: 'agent_approval',
@@ -229,13 +291,10 @@ export const STEP_TYPES = [
     badge: 'Agent',
     description: 'Approve or reject submissions.',
     defaultTitle: 'Approve Workshop Completion',
-    secondFieldLabel: 'Description',
-    defaultSecondFieldValue: 'Confirm the homework is acceptable',
-    fieldLabel: 'Outcomes',
-    defaultFieldValue: 'Approve / Reject — each with its own actions',
+    defaultSecondFieldValue: 'Confirm the submission is acceptable',
     defaultOutcomes: [
       {
-        id: 'out-1',
+        id: 'out-ap-1',
         title: 'Approve',
         checked: true,
         actions: [
@@ -247,14 +306,14 @@ export const STEP_TYPES = [
         ],
       },
       {
-        id: 'out-2',
+        id: 'out-ap-2',
         title: 'Reject',
         checked: true,
         actions: [
           "Capture the agent's reason (required)",
           'Send email with the reason',
           'Send push notification with the reason',
-          'Return the talent to the Sign document step',
+          'Return the talent to previous step',
         ],
       },
     ],
@@ -285,12 +344,46 @@ export const ACTION_OPTIONS_PER_KIND = {
     'Send push notification',
     'Email the guardian a signing link',
     'Hold the step until every signature is in',
+    'Record approval date',
+    'Send email "NDA approved"',
+    'Complete the stage — the next stage opens automatically',
+    "Capture the agent's reason (required)",
+    'Send email with the reason',
+  ],
+  provide_access: [
+    'Open the next step',
+    'Send email with access details',
+    'Send push notification',
+    'Notify the assigned agent',
+    'Complete the stage',
   ],
   talent_confirmation: [
     'Notify the assigned agent to verify',
     'Add an approval task to My to-do',
+    'Open the next step',
+    'Complete the stage',
     'Send email with the reason',
     'Reopen the checkbox',
+    'Send push notification',
+  ],
+  calendly: [
+    'Record a date',
+    'Open the next step',
+    'Notify the assigned agent',
+    'Add a task to My to-do',
+    'Send confirmation email',
+    'Complete the stage',
+  ],
+  vimeo: [
+    'Record a date',
+    'Open the next step',
+    'Notify the assigned agent',
+    'Complete the stage',
+  ],
+  view_resources: [
+    'Open the next step',
+    'Notify the assigned agent',
+    'Complete the stage',
   ],
   upload_files: [
     'Notify the assigned agent',
@@ -302,6 +395,32 @@ export const ACTION_OPTIONS_PER_KIND = {
     'Reopen this upload',
     'Send push notification',
   ],
+  complete_quiz: [
+    'Notify the assigned agent',
+    'Add a review task to My to-do',
+    'Complete the step',
+    'Open the next step',
+    'Store responses to the profile',
+    'Send email with quiz score/feedback',
+    'Reopen the quiz',
+    'Send push notification',
+  ],
+  assign_agent: [
+    'Notify the assigned agent',
+    'Add a task to My to-do',
+    'Open the next step',
+    'Send assignment email',
+  ],
+  mark_attendance: [
+    'Record attendance date',
+    'Open the next step',
+    'Complete the stage',
+    'Send reminder email',
+    'Notify the assigned agent',
+    'Add a task to My to-do',
+    'Send follow-up email',
+    'Hold the talent in this stage',
+  ],
   agent_approval: [
     'Record approval date',
     'Send email "NDA approved"',
@@ -311,40 +430,465 @@ export const ACTION_OPTIONS_PER_KIND = {
     "Capture the agent's reason (required)",
     'Send email with the reason',
     'Send push notification with the reason',
-    'Return the talent to the Sign document step',
+    'Return the talent to previous step',
+    'Reopen this step for the talent',
   ],
 };
 
-// export const ACTION_OPTIONS = [
-//   'Record that it was read',
-//   'Unlock the step below',
-//   'Open Dropbox Sign in a browser window',
-//   'Return the talent to this stage afterwards',
-//   'Store the signed PDF on the profile and in Signed documents',
-//   'Notify the assigned agent',
-//   'Add an approval task to My to-do',
-//   'Unlock the agent approval step',
-//   'Reopen this step for the talent',
-//   'Send push notification',
-//   'Email the guardian a signing link',
-//   'Hold the step until every signature is in',
-//   'Record approval date',
-//   'Send email "NDA approved"',
-//   'Send push notification to the talent',
-//   'Store the signed document on the profile',
-//   'Complete the stage — the next stage opens automatically',
-//   "Capture the agent's reason (required)",
-//   'Send email with the reason',
-//   'Send push notification with the reason',
-//   'Return the talent to the Sign document step',
-//   'Notify the assigned agent to verify',
-//   'Reopen the checkbox',
-//   'Send the reshoot email',
-//   'Reopen this upload',
-//   'Store files to the profile',
-//   'Complete the step',
-//   'Open the next step',
-// ];
+const DEFAULT_ACCESS_FIELDS = [
+  { id: 'f-1', name: 'Portal URL', type: 'url', value: 'https://portfoliopad.com' },
+  { id: 'f-2', name: 'Username', type: 'text', value: '' },
+  { id: 'f-3', name: 'Temporary Password', type: 'password', value: '' },
+];
+
+const DEFAULT_QUIZ_QUESTIONS = [
+  {
+    id: 'q-1',
+    questionText: 'Have you reviewed the agency guidelines and handbook?',
+    answerType: 'true_false',
+    options: ['True', 'False'],
+    required: true,
+  },
+];
+
+// --- Reusable Component for Approval & Rejection Actions (Send Email & Send Notification) ---
+function ApprovalRejectionActionConfig({
+  idPrefix = 'appr-rej',
+  approvalSendEmail,
+  setApprovalSendEmail,
+  approvalEmailTemplateId,
+  setApprovalEmailTemplateId,
+  approvalSendNotification,
+  setApprovalSendNotification,
+  approvalNotificationTitle,
+  setApprovalNotificationTitle,
+  approvalNotificationDescription,
+  setApprovalNotificationDescription,
+  rejectionSendEmail,
+  setRejectionSendEmail,
+  rejectionEmailTemplateId,
+  setRejectionEmailTemplateId,
+  rejectionSendNotification,
+  setRejectionSendNotification,
+  rejectionNotificationTitle,
+  setRejectionNotificationTitle,
+  rejectionNotificationDescription,
+  setRejectionNotificationDescription,
+  emailTemplatesList = [],
+}) {
+  const selectedApprTmpl = emailTemplatesList.find((t) => String(t.id) === String(approvalEmailTemplateId));
+  const selectedRejTmpl = emailTemplatesList.find((t) => String(t.id) === String(rejectionEmailTemplateId));
+
+  return (
+    <div className="row g-3">
+      {/* APPROVE ACTION COLUMN */}
+      <div className="col-md-6">
+        <div
+          className="h-100 rounded-3 border bg-white d-flex flex-column"
+          style={{
+            borderColor: '#e2e8f0',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Header Banner */}
+          <div
+            className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom"
+            style={{
+              background: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)',
+              borderColor: '#dcfce7',
+              minHeight: '44px',
+            }}
+          >
+            <div className="d-flex align-items-center gap-2">
+              <span
+                className="badge rounded-pill"
+                style={{
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '11px',
+                  padding: '4px 10px',
+                  boxShadow: '0 1px 2px rgba(22, 163, 74, 0.25)',
+                }}
+              >
+                ✓ On Approval
+              </span>
+              <span className="fw-bold text-dark" style={{ fontSize: '13px' }}>
+                Approve Actions
+              </span>
+            </div>
+            <span className="fw-medium" style={{ fontSize: '11px', color: '#15803d' }}>
+              ● Stage advances
+            </span>
+          </div>
+
+          {/* Actions Body */}
+          <div className="p-3 d-flex flex-column gap-3 flex-grow-1">
+            {/* Option 1: Send Email */}
+            <div
+              className="p-3 rounded-3 border"
+              style={{
+                borderColor: approvalSendEmail ? '#86efac' : '#e2e8f0',
+                backgroundColor: approvalSendEmail ? '#f9fdfa' : '#ffffff',
+                boxShadow: approvalSendEmail ? '0 1px 3px rgba(22, 163, 74, 0.08)' : 'none',
+                transition: 'all 0.15s ease-in-out',
+              }}
+            >
+              <div className="d-flex align-items-start gap-2">
+                <input
+                  type="checkbox"
+                  id={`${idPrefix}-appr-email`}
+                  className="form-check-input mt-1 flex-shrink-0"
+                  checked={approvalSendEmail}
+                  onChange={(e) => setApprovalSendEmail(e.target.checked)}
+                  style={{
+                    cursor: 'pointer',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '4px',
+                    accentColor: '#16a34a',
+                  }}
+                />
+                <div className="flex-grow-1">
+                  <label
+                    htmlFor={`${idPrefix}-appr-email`}
+                    className="form-check-label fw-bold text-dark cursor-pointer mb-0 d-flex align-items-center gap-1"
+                    style={{ fontSize: '13px' }}
+                  >
+                    <span>✉️</span>
+                    <span>Send Email</span>
+                  </label>
+                  <div className="text-muted" style={{ fontSize: '11.5px', marginTop: '2px', lineHeight: '1.3' }}>
+                    Send automated email notification to talent upon approval
+                  </div>
+                </div>
+              </div>
+
+              {approvalSendEmail && (
+                <div className="mt-3 pt-2 border-top" style={{ borderColor: '#e2e8f0' }}>
+                  <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                    Select Email Template <span className="text-danger">*</span>
+                  </label>
+                  <select
+                    className="form-select bg-white"
+                    value={approvalEmailTemplateId}
+                    onChange={(e) => setApprovalEmailTemplateId(e.target.value)}
+                    style={{
+                      borderColor: '#cbd5e1',
+                      borderRadius: '6px',
+                      height: '38px',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <option value="">-- Choose email template ({emailTemplatesList.length} available) --</option>
+                    {emailTemplatesList.map((tmpl) => (
+                      <option key={tmpl.id} value={tmpl.id}>
+                        ✉️ {tmpl.title} {tmpl.subject ? `· "${tmpl.subject}"` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedApprTmpl?.subject && (
+                    <div className="text-muted mt-2 px-2 py-1 rounded bg-light border d-flex align-items-center gap-2" style={{ fontSize: '11.5px' }}>
+                      <span className="badge bg-secondary px-2 py-1" style={{ fontSize: '10px' }}>Subject</span>
+                      <span className="text-dark fst-italic text-truncate" title={selectedApprTmpl.subject}>
+                        "{selectedApprTmpl.subject}"
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Option 2: Send Notification */}
+            <div
+              className="p-3 rounded-3 border"
+              style={{
+                borderColor: approvalSendNotification ? '#86efac' : '#e2e8f0',
+                backgroundColor: approvalSendNotification ? '#f9fdfa' : '#ffffff',
+                boxShadow: approvalSendNotification ? '0 1px 3px rgba(22, 163, 74, 0.08)' : 'none',
+                transition: 'all 0.15s ease-in-out',
+              }}
+            >
+              <div className="d-flex align-items-start gap-2">
+                <input
+                  type="checkbox"
+                  id={`${idPrefix}-appr-notif`}
+                  className="form-check-input mt-1 flex-shrink-0"
+                  checked={approvalSendNotification}
+                  onChange={(e) => setApprovalSendNotification(e.target.checked)}
+                  style={{
+                    cursor: 'pointer',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '4px',
+                    accentColor: '#16a34a',
+                  }}
+                />
+                <div className="flex-grow-1">
+                  <label
+                    htmlFor={`${idPrefix}-appr-notif`}
+                    className="form-check-label fw-bold text-dark cursor-pointer mb-0 d-flex align-items-center gap-1"
+                    style={{ fontSize: '13px' }}
+                  >
+                    <span>🔔</span>
+                    <span>Send Notification</span>
+                  </label>
+                  <div className="text-muted" style={{ fontSize: '11.5px', marginTop: '2px', lineHeight: '1.3' }}>
+                    Send in-app push or feed alert to talent
+                  </div>
+                </div>
+              </div>
+
+              {approvalSendNotification && (
+                <div className="mt-3 pt-2 border-top d-flex flex-column gap-2" style={{ borderColor: '#e2e8f0' }}>
+                  <div>
+                    <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                      Notification Title
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control bg-white px-3"
+                      placeholder="e.g. Submission Approved"
+                      value={approvalNotificationTitle}
+                      onChange={(e) => setApprovalNotificationTitle(e.target.value)}
+                      style={{
+                        borderColor: '#cbd5e1',
+                        borderRadius: '6px',
+                        height: '36px',
+                        fontSize: '12.5px',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                      Notification Description
+                    </label>
+                    <textarea
+                      rows={2}
+                      className="form-control bg-white px-3 py-2"
+                      placeholder="e.g. Your submission has been approved by the agent."
+                      value={approvalNotificationDescription}
+                      onChange={(e) => setApprovalNotificationDescription(e.target.value)}
+                      style={{
+                        borderColor: '#cbd5e1',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* REJECT ACTION COLUMN */}
+      <div className="col-md-6">
+        <div
+          className="h-100 rounded-3 border bg-white d-flex flex-column"
+          style={{
+            borderColor: '#e2e8f0',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Header Banner */}
+          <div
+            className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom"
+            style={{
+              background: 'linear-gradient(135deg, #fef2f2 0%, #fee8e8 100%)',
+              borderColor: '#fee2e2',
+              minHeight: '44px',
+            }}
+          >
+            <div className="d-flex align-items-center gap-2">
+              <span
+                className="badge rounded-pill"
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '11px',
+                  padding: '4px 10px',
+                  boxShadow: '0 1px 2px rgba(220, 38, 38, 0.25)',
+                }}
+              >
+                ✕ On Rejection
+              </span>
+              <span className="fw-bold text-dark" style={{ fontSize: '13px' }}>
+                Reject Actions
+              </span>
+            </div>
+            <span className="fw-medium" style={{ fontSize: '11px', color: '#b91c1c' }}>
+              ● Reopens step
+            </span>
+          </div>
+
+          {/* Actions Body */}
+          <div className="p-3 d-flex flex-column gap-3 flex-grow-1">
+            {/* Option 1: Send Email */}
+            <div
+              className="p-3 rounded-3 border"
+              style={{
+                borderColor: rejectionSendEmail ? '#fca5a5' : '#e2e8f0',
+                backgroundColor: rejectionSendEmail ? '#fff8f8' : '#ffffff',
+                boxShadow: rejectionSendEmail ? '0 1px 3px rgba(220, 38, 38, 0.08)' : 'none',
+                transition: 'all 0.15s ease-in-out',
+              }}
+            >
+              <div className="d-flex align-items-start gap-2">
+                <input
+                  type="checkbox"
+                  id={`${idPrefix}-rej-email`}
+                  className="form-check-input mt-1 flex-shrink-0"
+                  checked={rejectionSendEmail}
+                  onChange={(e) => setRejectionSendEmail(e.target.checked)}
+                  style={{
+                    cursor: 'pointer',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '4px',
+                    accentColor: '#dc2626',
+                  }}
+                />
+                <div className="flex-grow-1">
+                  <label
+                    htmlFor={`${idPrefix}-rej-email`}
+                    className="form-check-label fw-bold text-dark cursor-pointer mb-0 d-flex align-items-center gap-1"
+                    style={{ fontSize: '13px' }}
+                  >
+                    <span>✉️</span>
+                    <span>Send Email</span>
+                  </label>
+                  <div className="text-muted" style={{ fontSize: '11.5px', marginTop: '2px', lineHeight: '1.3' }}>
+                    Send automated email with feedback to talent upon rejection
+                  </div>
+                </div>
+              </div>
+
+              {rejectionSendEmail && (
+                <div className="mt-3 pt-2 border-top" style={{ borderColor: '#e2e8f0' }}>
+                  <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                    Select Email Template <span className="text-danger">*</span>
+                  </label>
+                  <select
+                    className="form-select bg-white"
+                    value={rejectionEmailTemplateId}
+                    onChange={(e) => setRejectionEmailTemplateId(e.target.value)}
+                    style={{
+                      borderColor: '#cbd5e1',
+                      borderRadius: '6px',
+                      height: '38px',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <option value="">-- Choose email template ({emailTemplatesList.length} available) --</option>
+                    {emailTemplatesList.map((tmpl) => (
+                      <option key={tmpl.id} value={tmpl.id}>
+                        ✉️ {tmpl.title} {tmpl.subject ? `· "${tmpl.subject}"` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedRejTmpl?.subject && (
+                    <div className="text-muted mt-2 px-2 py-1 rounded bg-light border d-flex align-items-center gap-2" style={{ fontSize: '11.5px' }}>
+                      <span className="badge bg-secondary px-2 py-1" style={{ fontSize: '10px' }}>Subject</span>
+                      <span className="text-dark fst-italic text-truncate" title={selectedRejTmpl.subject}>
+                        "{selectedRejTmpl.subject}"
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Option 2: Send Notification */}
+            <div
+              className="p-3 rounded-3 border"
+              style={{
+                borderColor: rejectionSendNotification ? '#fca5a5' : '#e2e8f0',
+                backgroundColor: rejectionSendNotification ? '#fff8f8' : '#ffffff',
+                boxShadow: rejectionSendNotification ? '0 1px 3px rgba(220, 38, 38, 0.08)' : 'none',
+                transition: 'all 0.15s ease-in-out',
+              }}
+            >
+              <div className="d-flex align-items-start gap-2">
+                <input
+                  type="checkbox"
+                  id={`${idPrefix}-rej-notif`}
+                  className="form-check-input mt-1 flex-shrink-0"
+                  checked={rejectionSendNotification}
+                  onChange={(e) => setRejectionSendNotification(e.target.checked)}
+                  style={{
+                    cursor: 'pointer',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '4px',
+                    accentColor: '#dc2626',
+                  }}
+                />
+                <div className="flex-grow-1">
+                  <label
+                    htmlFor={`${idPrefix}-rej-notif`}
+                    className="form-check-label fw-bold text-dark cursor-pointer mb-0 d-flex align-items-center gap-1"
+                    style={{ fontSize: '13px' }}
+                  >
+                    <span>🔔</span>
+                    <span>Send Notification</span>
+                  </label>
+                  <div className="text-muted" style={{ fontSize: '11.5px', marginTop: '2px', lineHeight: '1.3' }}>
+                    Send in-app alert explaining rejection and required changes
+                  </div>
+                </div>
+              </div>
+
+              {rejectionSendNotification && (
+                <div className="mt-3 pt-2 border-top d-flex flex-column gap-2" style={{ borderColor: '#e2e8f0' }}>
+                  <div>
+                    <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                      Notification Title
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control bg-white px-3"
+                      placeholder="e.g. Action Required: Submission Rejected"
+                      value={rejectionNotificationTitle}
+                      onChange={(e) => setRejectionNotificationTitle(e.target.value)}
+                      style={{
+                        borderColor: '#cbd5e1',
+                        borderRadius: '6px',
+                        height: '36px',
+                        fontSize: '12.5px',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label text-dark mb-1 d-block" style={{ fontSize: '12px', fontWeight: 600 }}>
+                      Notification Description
+                    </label>
+                    <textarea
+                      rows={2}
+                      className="form-control bg-white px-3 py-2"
+                      placeholder="e.g. Your submission was rejected. Please review feedback and resubmit."
+                      value={rejectionNotificationDescription}
+                      onChange={(e) => setRejectionNotificationDescription(e.target.value)}
+                      style={{
+                        borderColor: '#cbd5e1',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function StepFormModal({
   open,
@@ -359,59 +903,70 @@ export default function StepFormModal({
   const [selectedKind, setSelectedKind] = useState('view_content');
   const [title, setTitle] = useState('');
   const [htmlContent, setHtmlContent] = useState('');
-  const [secondFieldValue, setSecondFieldValue] = useState('');
-  const [outcomes, setOutcomes] = useState([]);
-  const [conditions, setConditions] = useState([]);
-  const [configActionState, setConfigActionState] = useState(null);
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [dropboxEditorOpen, setDropboxEditorOpen] = useState(false);
-  const [dropboxTemplateInfo, setDropboxTemplateInfo] = useState(null);
-  const [selectedDocFile, setSelectedDocFile] = useState(null);
-  const [templates, setTemplates] = useState([
-    { id: 'tmpl-1', name: 'Standard NDA Document (Dropbox)', fileName: 'tmpl_db872a910f3c2a91', category: 'NDA & Legal', provider: 'Dropbox Sign' },
-    { id: 'tmpl-2', name: 'Representation Contract 2026', fileName: 'tmpl_rep2026_contract', category: 'Representation Contract', provider: 'Dropbox Sign' },
-    { id: 'tmpl-3', name: 'Minor Guardian Co-Sign NDA', fileName: 'tmpl_guardian_nda_v2', category: 'NDA & Legal', provider: 'Dropbox Sign' },
-  ]);
-  const [checkingStatus, setCheckingStatus] = useState(false);
-  const [templateName, setTemplateName] = useState('');
-  const [dbDocs, setDbDocs] = useState([]);
-  const [selectedDbDocId, setSelectedDbDocId] = useState('');
-  const [notifyAgentOnSign, setNotifyAgentOnSign] = useState(true);
-  const [needsAgentApproval, setNeedsAgentApproval] = useState(true);
-  const [showDocToTalentOnceSigned, setShowDocToTalentOnceSigned] = useState(true);
-  const [stepDescription, setStepDescription] = useState('Use these details to log in');
+  const [stepDescription, setStepDescription] = useState('');
+  const [confirmationButtonText, setConfirmationButtonText] = useState('I have completed this');
+
+  // Provide access fields
+  const [accessFields, setAccessFields] = useState(DEFAULT_ACCESS_FIELDS);
   const [assignValuesNow, setAssignValuesNow] = useState(false);
+
+  // Calendly & Vimeo
   const [addLinkNow, setAddLinkNow] = useState(true);
   const [allowCannotAttend, setAllowCannotAttend] = useState(false);
+
+  // View resources
   const [uploadFilesNow, setUploadFilesNow] = useState(false);
-  const [requireAgentApproval, setRequireAgentApproval] = useState(true);
-  const [assignAgentNow, setAssignAgentNow] = useState(false);
-  const [askAgentForDetails, setAskAgentForDetails] = useState(true);
-  const [alsoAssignAgent, setAlsoAssignAgent] = useState(false);
-  const docFileInputRef = useRef(null);
-  const resourceFileInputRef = useRef(null);
   const [selectedResourceFile, setSelectedResourceFile] = useState(null);
 
-  async function handleResourceFileChange(e) {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setSelectedResourceFile(file);
-      setHtmlContent(file.name);
-      try {
-        const body = new FormData();
-        body.append('name', file.name);
-        body.append('type', 'file');
-        body.append('file', file);
-        if (optionId) body.append('option_id', optionId);
-        else if (stageId) body.append('stage_id', stageId);
-        await fetch('/api/documents', { method: 'POST', body });
-      } catch (err) {
-        console.error('Error uploading step resource file:', err);
-      }
-      toasts.document.uploaded();
-    }
-  }
+  // Upload files
+  const [allowedFileTypes, setAllowedFileTypes] = useState(['Zip', 'Videos', 'Images', 'PDF']);
+  const [requireAgentApproval, setRequireAgentApproval] = useState(true);
+
+  // Complete quiz
+  const [quizQuestions, setQuizQuestions] = useState(DEFAULT_QUIZ_QUESTIONS);
+
+  // Assign agent & Agent approval
+  const [assignAgentNow, setAssignAgentNow] = useState(false);
+  const [assignedAgentId, setAssignedAgentId] = useState('');
+  const [alsoAssignAgent, setAlsoAssignAgent] = useState(false);
+  const [agentsList, setAgentsList] = useState([]);
+
+  // Dropbox sign document
+  const [notifyAgentOnSign, setNotifyAgentOnSign] = useState(true);
+  const [needsAgentApproval, setNeedsAgentApproval] = useState(true);
+  const [templateName, setTemplateName] = useState('');
+  const [selectedDbDocId, setSelectedDbDocId] = useState('');
+  const [selectedDocFile, setSelectedDocFile] = useState(null);
+  const [dropboxTemplateInfo, setDropboxTemplateInfo] = useState(null);
+  const [dbDocs, setDbDocs] = useState([]);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [dropboxEditorOpen, setDropboxEditorOpen] = useState(false);
+
+  // Email templates list
+  const [emailTemplatesList, setEmailTemplatesList] = useState([]);
+
+  // Approval & Rejection Actions (Send Email & Send Notification)
+  const [approvalSendEmail, setApprovalSendEmail] = useState(false);
+  const [approvalEmailTemplateId, setApprovalEmailTemplateId] = useState('');
+  const [approvalSendNotification, setApprovalSendNotification] = useState(false);
+  const [approvalNotificationTitle, setApprovalNotificationTitle] = useState('Submission Approved');
+  const [approvalNotificationDescription, setApprovalNotificationDescription] = useState('Your submission has been approved by the agent.');
+
+  const [rejectionSendEmail, setRejectionSendEmail] = useState(false);
+  const [rejectionEmailTemplateId, setRejectionEmailTemplateId] = useState('');
+  const [rejectionSendNotification, setRejectionSendNotification] = useState(false);
+  const [rejectionNotificationTitle, setRejectionNotificationTitle] = useState('Submission Rejected');
+  const [rejectionNotificationDescription, setRejectionNotificationDescription] = useState('Your submission was rejected by the agent. Please review feedback and resubmit.');
+
+  // Outcomes & conditions
+  const [outcomes, setOutcomes] = useState([]);
+  const [conditions, setConditions] = useState([]);
+
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const docFileInputRef = useRef(null);
+  const resourceFileInputRef = useRef(null);
 
   async function fetchDbDocs() {
     try {
@@ -425,6 +980,284 @@ export default function StepFormModal({
     }
   }
 
+  async function fetchAgents() {
+    try {
+      const res = await fetch('/api/agents');
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setAgentsList(data);
+      }
+    } catch (err) {
+      console.error('Error fetching agents:', err);
+    }
+  }
+
+  async function fetchEmailTemplates() {
+    try {
+      const res = await fetch('/api/email-templates');
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setEmailTemplatesList(data.filter((t) => t.status === 'active' || !t.status));
+      }
+    } catch (err) {
+      console.error('Error fetching email templates:', err);
+    }
+  }
+
+  useEffect(() => {
+    if (open) {
+      fetchDbDocs();
+      fetchAgents();
+      fetchEmailTemplates();
+      setSelectedDocFile(null);
+      setSelectedResourceFile(null);
+      setError('');
+
+      if (mode === 'edit' && initial) {
+        const kind = initial.kind || initial.type || 'view_content';
+        const typeDef = STEP_TYPES.find((t) => t.key === kind) || STEP_TYPES[0];
+        const s = initial.settings || {};
+
+        setSelectedKind(kind);
+        setTitle(initial.title || typeDef.defaultTitle);
+        setHtmlContent(initial.note || initial.htmlContent || initial.link || '');
+        setStepDescription(
+          initial.stepDescription || s.stepDescription || initial.secondFieldValue || typeDef.defaultSecondFieldValue || ''
+        );
+        setConfirmationButtonText(
+          initial.confirmationButtonText || s.confirmationButtonText || initial.secondFieldValue || 'I have completed this'
+        );
+
+        // Provide Access
+        if (Array.isArray(initial.accessFields) && initial.accessFields.length > 0) {
+          setAccessFields(initial.accessFields);
+        } else if (Array.isArray(s.accessFields) && s.accessFields.length > 0) {
+          setAccessFields(s.accessFields);
+        } else {
+          setAccessFields(DEFAULT_ACCESS_FIELDS);
+        }
+        setAssignValuesNow(initial.assignValuesNow ?? s.assignValuesNow ?? false);
+
+        // Calendly & Vimeo
+        setAddLinkNow(initial.addLinkNow ?? s.addLinkNow ?? true);
+        setAllowCannotAttend(initial.allowCannotAttend ?? s.allowCannotAttend ?? false);
+
+        // View resources
+        setUploadFilesNow(initial.uploadFilesNow ?? s.uploadFilesNow ?? false);
+
+        // Upload files
+        if (Array.isArray(initial.allowedFileTypes) && initial.allowedFileTypes.length > 0) {
+          setAllowedFileTypes(initial.allowedFileTypes);
+        } else if (Array.isArray(s.allowedFileTypes) && s.allowedFileTypes.length > 0) {
+          setAllowedFileTypes(s.allowedFileTypes);
+        } else {
+          setAllowedFileTypes(['Zip', 'Videos', 'Images', 'PDF']);
+        }
+        setRequireAgentApproval(
+          initial.requireAgentApproval ?? s.requireAgentApproval ?? initial.needsAgentApproval ?? true
+        );
+
+        // Complete quiz
+        if (Array.isArray(initial.quizQuestions) && initial.quizQuestions.length > 0) {
+          setQuizQuestions(initial.quizQuestions);
+        } else if (Array.isArray(s.quizQuestions) && s.quizQuestions.length > 0) {
+          setQuizQuestions(s.quizQuestions);
+        } else {
+          setQuizQuestions(DEFAULT_QUIZ_QUESTIONS);
+        }
+
+        // Assign agent & Agent approval
+        setAssignAgentNow(initial.assignAgentNow ?? s.assignAgentNow ?? false);
+        setAssignedAgentId(initial.assignedAgentId || s.assignedAgentId || '');
+        setAlsoAssignAgent(initial.alsoAssignAgent ?? s.alsoAssignAgent ?? false);
+
+        // Sign document
+        setNotifyAgentOnSign(initial.notifyAgentOnSign ?? s.notifyAgentOnSign ?? true);
+        setNeedsAgentApproval(initial.needsAgentApproval ?? s.needsAgentApproval ?? true);
+        setTemplateName(initial.templateName || s.templateName || initial.fileName || '');
+        setSelectedDbDocId(initial.selectedDbDocId || s.selectedDbDocId || '');
+
+        // Approval & Rejection actions (Send Email & Send Notification)
+        setApprovalSendEmail(initial.approvalSendEmail ?? s.approvalSendEmail ?? false);
+        setApprovalEmailTemplateId(initial.approvalEmailTemplateId || s.approvalEmailTemplateId || '');
+        setApprovalSendNotification(initial.approvalSendNotification ?? s.approvalSendNotification ?? false);
+        setApprovalNotificationTitle(initial.approvalNotificationTitle || s.approvalNotificationTitle || 'Submission Approved');
+        setApprovalNotificationDescription(
+          initial.approvalNotificationDescription || s.approvalNotificationDescription || 'Your submission has been approved by the agent.'
+        );
+
+        setRejectionSendEmail(initial.rejectionSendEmail ?? s.rejectionSendEmail ?? false);
+        setRejectionEmailTemplateId(initial.rejectionEmailTemplateId || s.rejectionEmailTemplateId || '');
+        setRejectionSendNotification(initial.rejectionSendNotification ?? s.rejectionSendNotification ?? false);
+        setRejectionNotificationTitle(initial.rejectionNotificationTitle || s.rejectionNotificationTitle || 'Submission Rejected');
+        setRejectionNotificationDescription(
+          initial.rejectionNotificationDescription || s.rejectionNotificationDescription || 'Your submission was rejected by the agent. Please review feedback and resubmit.'
+        );
+
+        setOutcomes(initial.outcomes && initial.outcomes.length > 0 ? initial.outcomes : typeDef.defaultOutcomes);
+        setConditions(initial.conditions && initial.conditions.length > 0 ? initial.conditions : INITIAL_CONDITIONS);
+      } else {
+        // Add Mode
+        const firstKind = STEP_TYPES[0];
+        setSelectedKind(firstKind.key);
+        setTitle(firstKind.defaultTitle);
+        setHtmlContent('');
+        setStepDescription('');
+        setConfirmationButtonText('I have completed this');
+        setAccessFields(DEFAULT_ACCESS_FIELDS);
+        setAssignValuesNow(false);
+        setAddLinkNow(true);
+        setAllowCannotAttend(false);
+        setUploadFilesNow(false);
+        setAllowedFileTypes(['Zip', 'Videos', 'Images', 'PDF']);
+        setRequireAgentApproval(true);
+        setQuizQuestions(DEFAULT_QUIZ_QUESTIONS);
+        setAssignAgentNow(false);
+        setAssignedAgentId('');
+        setAlsoAssignAgent(false);
+        setNotifyAgentOnSign(true);
+        setNeedsAgentApproval(true);
+        setTemplateName('');
+        setSelectedDbDocId('');
+
+        setApprovalSendEmail(false);
+        setApprovalEmailTemplateId('');
+        setApprovalSendNotification(false);
+        setApprovalNotificationTitle('Submission Approved');
+        setApprovalNotificationDescription('Your submission has been approved by the agent.');
+
+        setRejectionSendEmail(false);
+        setRejectionEmailTemplateId('');
+        setRejectionSendNotification(false);
+        setRejectionNotificationTitle('Submission Rejected');
+        setRejectionNotificationDescription('Your submission was rejected by the agent. Please review feedback and resubmit.');
+
+        setOutcomes(firstKind.defaultOutcomes);
+        setConditions(INITIAL_CONDITIONS);
+      }
+    }
+  }, [open, mode, initial]);
+
+  const selectedType = STEP_TYPES.find((t) => t.key === selectedKind) || STEP_TYPES[0];
+
+  function handleSelectKind(typeObj) {
+    setSelectedKind(typeObj.key);
+    setSelectedDocFile(null);
+    setSelectedResourceFile(null);
+    if (mode === 'add' || title === selectedType.defaultTitle) {
+      setTitle(typeObj.defaultTitle);
+    }
+    setStepDescription(typeObj.defaultSecondFieldValue || '');
+    if (typeObj.key === 'calendly') {
+      setHtmlContent('https://calendly.com/...');
+    } else if (typeObj.key === 'vimeo') {
+      setHtmlContent('https://vimeo.com/...');
+    } else {
+      setHtmlContent(typeObj.defaultFieldValue || '');
+    }
+    setOutcomes(typeObj.defaultOutcomes);
+  }
+
+  // --- Provide Access Field Handlers ---
+  function handleAddAccessField() {
+    setAccessFields((prev) => [
+      ...prev,
+      {
+        id: `f-${Date.now()}`,
+        name: '',
+        type: 'text',
+        value: '',
+      },
+    ]);
+  }
+
+  function handleUpdateAccessField(id, key, val) {
+    setAccessFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+  }
+
+  function handleRemoveAccessField(id) {
+    setAccessFields((prev) => prev.filter((f) => f.id !== id));
+  }
+
+  // --- Allowed File Types for Upload Files ---
+  function toggleAllowedFileType(typeStr) {
+    setAllowedFileTypes((prev) =>
+      prev.includes(typeStr) ? prev.filter((t) => t !== typeStr) : [...prev, typeStr]
+    );
+  }
+
+  // --- Quiz Question Handlers ---
+  function handleAddQuizQuestion() {
+    setQuizQuestions((prev) => [
+      ...prev,
+      {
+        id: `q-${Date.now()}`,
+        questionText: '',
+        answerType: 'short',
+        options: ['Option 1', 'Option 2'],
+        required: true,
+      },
+    ]);
+  }
+
+  function handleUpdateQuizQuestion(id, key, val) {
+    setQuizQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== id) return q;
+        const updated = { ...q, [key]: val };
+        if (key === 'answerType') {
+          if ((val === 'multiple_choice' || val === 'single_choice') && (!q.options || q.options.length === 0)) {
+            updated.options = ['Option 1', 'Option 2'];
+          } else if (val === 'true_false') {
+            updated.options = ['True', 'False'];
+          }
+        }
+        return updated;
+      })
+    );
+  }
+
+  function handleRemoveQuizQuestion(id) {
+    setQuizQuestions((prev) => prev.filter((q) => q.id !== id));
+  }
+
+  function handleAddQuizOption(questionId) {
+    setQuizQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== questionId) return q;
+        const currentOpts = q.options || [];
+        return {
+          ...q,
+          options: [...currentOpts, `Option ${currentOpts.length + 1}`],
+        };
+      })
+    );
+  }
+
+  function handleUpdateQuizOption(questionId, optIdx, val) {
+    setQuizQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== questionId) return q;
+        const newOpts = [...(q.options || [])];
+        newOpts[optIdx] = val;
+        return { ...q, options: newOpts };
+      })
+    );
+  }
+
+  function handleRemoveQuizOption(questionId, optIdx) {
+    setQuizQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== questionId) return q;
+        const newOpts = (q.options || []).filter((_, idx) => idx !== optIdx);
+        return { ...q, options: newOpts };
+      })
+    );
+  }
+
+  // --- Dropbox Docs & Files Handlers ---
   function handleSelectDbDoc(e) {
     const docId = e.target.value;
     setSelectedDbDocId(docId);
@@ -475,15 +1308,6 @@ export default function StepFormModal({
     }
   }
 
-  const selectedType = STEP_TYPES.find((t) => t.key === selectedKind) || STEP_TYPES[0];
-
-  function handleSelectTemplate(e) {
-    const selectedVal = e.target.value;
-    if (selectedVal) {
-      setHtmlContent(selectedVal);
-    }
-  }
-
   function handleDocFileChange(e) {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
@@ -513,199 +1337,62 @@ export default function StepFormModal({
     fetchDbDocs();
   }
 
-  useEffect(() => {
-    if (open) {
-      setSelectedDocFile(null);
-      setTemplateName('');
-      setSelectedDbDocId('');
-      fetchDbDocs();
-      if (mode === 'edit' && initial) {
-        const kind = initial.kind || 'view_content';
-        const typeDef = STEP_TYPES.find((t) => t.key === kind) || STEP_TYPES[0];
-        setSelectedKind(kind);
-        setTitle(initial.title || typeDef.defaultTitle);
-        setHtmlContent(initial.note || initial.htmlContent || typeDef.defaultFieldValue);
-        setSecondFieldValue(initial.secondFieldValue || typeDef.defaultSecondFieldValue || '');
-        setOutcomes(initial.outcomes || typeDef.defaultOutcomes);
-        setConditions(initial.conditions || INITIAL_CONDITIONS);
-        setNotifyAgentOnSign(initial.notifyAgentOnSign ?? true);
-        setNeedsAgentApproval(initial.needsAgentApproval ?? true);
-        setShowDocToTalentOnceSigned(initial.showDocToTalentOnceSigned ?? true);
-        setStepDescription(initial.stepDescription || initial.secondFieldValue || 'Use these details to log in');
-        setAssignValuesNow(initial.assignValuesNow ?? false);
-        setAddLinkNow(initial.addLinkNow ?? true);
-        setAllowCannotAttend(initial.allowCannotAttend ?? false);
-        setUploadFilesNow(initial.uploadFilesNow ?? false);
-        setRequireAgentApproval(initial.requireAgentApproval ?? true);
-        setAssignAgentNow(initial.assignAgentNow ?? false);
-        setAskAgentForDetails(initial.askAgentForDetails ?? true);
-        setAlsoAssignAgent(initial.alsoAssignAgent ?? false);
-        if (initial.templateName || initial.fileName) {
-          setTemplateName(initial.templateName || initial.fileName);
-        }
-      } else {
-        setSelectedKind('view_content');
-        setTitle('View NDA Content');
-        setHtmlContent('Rich text editor');
-        setSecondFieldValue('');
-        setStepDescription('Use these details to log in');
-        setAssignValuesNow(false);
-        setAddLinkNow(true);
-        setAllowCannotAttend(false);
-        setUploadFilesNow(false);
-        setRequireAgentApproval(true);
-        setAssignAgentNow(false);
-        setAskAgentForDetails(true);
-        setAlsoAssignAgent(false);
-        setOutcomes(STEP_TYPES[0].defaultOutcomes);
-        setConditions(INITIAL_CONDITIONS);
-        setNotifyAgentOnSign(true);
-        setNeedsAgentApproval(true);
-        setShowDocToTalentOnceSigned(true);
+  async function handleResourceFileChange(e) {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      setSelectedResourceFile(file);
+      setHtmlContent(file.name);
+      try {
+        const body = new FormData();
+        body.append('name', file.name);
+        body.append('type', 'file');
+        body.append('file', file);
+        if (optionId) body.append('option_id', optionId);
+        else if (stageId) body.append('stage_id', stageId);
+        await fetch('/api/documents', { method: 'POST', body });
+      } catch (err) {
+        console.error('Error uploading step resource file:', err);
       }
-      setError('');
+      toasts.document.uploaded();
     }
-  }, [open, mode, initial]);
+  }
 
-  function handleSelectKind(typeObj) {
-    setSelectedKind(typeObj.key);
-    setSelectedDocFile(null);
-    if (mode === 'add' || title === selectedType.defaultTitle) {
-      setTitle(typeObj.defaultTitle);
+  // --- Dynamic Sign Document Approval Outcome Sync ---
+  function handleToggleNeedsAgentApproval(checked) {
+    setNeedsAgentApproval(checked);
+    if (checked) {
+      setOutcomes((prev) => {
+        const hasApprove = prev.some((o) => o.id === 'out-sign-appr' || o.title.toLowerCase().includes('approve'));
+        const hasReject = prev.some((o) => o.id === 'out-sign-rej' || o.title.toLowerCase().includes('reject'));
+        let nextOutcomes = [...prev];
+        if (!hasApprove) {
+          nextOutcomes.push({
+            id: 'out-sign-appr',
+            title: 'Approve document',
+            checked: true,
+            actions: ['Record approval date', 'Complete the stage — the next stage opens automatically'],
+          });
+        }
+        if (!hasReject) {
+          nextOutcomes.push({
+            id: 'out-sign-rej',
+            title: 'Reject document',
+            checked: true,
+            actions: ["Capture the agent's reason (required)", 'Send email with the reason', 'Reopen this step for the talent'],
+          });
+        }
+        return nextOutcomes;
+      });
+    } else {
+      setOutcomes((prev) =>
+        prev.filter((o) => o.id !== 'out-sign-appr' && o.id !== 'out-sign-rej' && !o.title.toLowerCase().includes('approve') && !o.title.toLowerCase().includes('reject'))
+      );
     }
-    setHtmlContent(typeObj.defaultFieldValue);
-    setSecondFieldValue(typeObj.defaultSecondFieldValue || '');
-    setStepDescription(typeObj.defaultSecondFieldValue || 'Use these details to log in');
-    setAssignValuesNow(false);
-    setAddLinkNow(true);
-    setAllowCannotAttend(false);
-    setUploadFilesNow(false);
-    setRequireAgentApproval(true);
-    setAssignAgentNow(false);
-    setAskAgentForDetails(true);
-    setAlsoAssignAgent(false);
-    setOutcomes(typeObj.defaultOutcomes);
   }
 
-  // Outcome Handlers
-  function toggleOutcome(outId) {
-    setOutcomes((prev) =>
-      prev.map((o) => (o.id === outId ? { ...o, checked: !o.checked } : o))
-    );
-  }
 
-  function handleAddAction(outId) {
-    const kindOptions = ACTION_OPTIONS_PER_KIND[selectedKind] || ACTION_OPTIONS;
-    const defaultActionName = kindOptions[0] || 'Send email';
 
-    setOutcomes((prev) =>
-      prev.map((o) => {
-        if (o.id !== outId) return o;
-        return {
-          ...o,
-          actions: [
-            ...o.actions,
-            {
-              name: defaultActionName,
-              goesTo: 'The agent assigned to this talent',
-              dueIn: '',
-              showsIn: 'My to-do – Approvals',
-              emailAgent: true,
-            },
-          ],
-        };
-      })
-    );
-  }
-
-  function handleUpdateActionName(outId, actionIndex, newName) {
-    setOutcomes((prev) =>
-      prev.map((o) => {
-        if (o.id !== outId) return o;
-        const newActions = [...o.actions];
-        const currentAction = newActions[actionIndex];
-        if (typeof currentAction === 'object') {
-          newActions[actionIndex] = { ...currentAction, name: newName };
-        } else {
-          newActions[actionIndex] = {
-            name: newName,
-            goesTo: 'The agent assigned to this talent',
-            dueIn: '',
-            showsIn: 'My to-do – Approvals',
-            emailAgent: true,
-          };
-        }
-        return { ...o, actions: newActions };
-      })
-    );
-  }
-
-  function handleConfigureAction(outId, actionIndex) {
-    const rawAction = outcomes.find((o) => o.id === outId)?.actions[actionIndex];
-    if (!rawAction) return;
-    const actionObj =
-      typeof rawAction === 'object'
-        ? rawAction
-        : {
-          name: rawAction,
-          goesTo: 'The agent assigned to this talent',
-          dueIn: '',
-          showsIn: 'My to-do – Approvals',
-          emailAgent: true,
-        };
-    setConfigActionState({ isNew: false, outId, actionIndex, action: actionObj });
-  }
-
-  function handleSaveConfiguredAction(updatedAction) {
-    if (!configActionState) return;
-    const { isNew, outId, actionIndex } = configActionState;
-    setOutcomes((prev) =>
-      prev.map((o) => {
-        if (o.id !== outId) return o;
-        if (isNew) {
-          return { ...o, actions: [...o.actions, updatedAction] };
-        } else {
-          const newActions = [...o.actions];
-          newActions[actionIndex] = updatedAction;
-          return { ...o, actions: newActions };
-        }
-      })
-    );
-    setConfigActionState(null);
-  }
-
-  function handleRemoveAction(outId, actionIndex) {
-    setOutcomes((prev) =>
-      prev.map((o) => {
-        if (o.id !== outId) return o;
-        return { ...o, actions: o.actions.filter((_, idx) => idx !== actionIndex) };
-      })
-    );
-  }
-
-  // Condition Handlers
-  function handleAddCondition() {
-    setConditions((prev) => [
-      ...prev,
-      {
-        id: `cond-${Date.now()}`,
-        property: 'Age',
-        operator: 'equals',
-        value: '',
-      },
-    ]);
-  }
-
-  function updateCondition(condId, field, val) {
-    setConditions((prev) =>
-      prev.map((c) => (c.id === condId ? { ...c, [field]: val } : c))
-    );
-  }
-
-  function handleRemoveCondition(condId) {
-    setConditions((prev) => prev.filter((c) => c.id !== condId));
-  }
-
+  // --- Form Submission ---
   async function handleSubmit() {
     if (!title.trim()) {
       setError('Step name is required.');
@@ -713,20 +1400,106 @@ export default function StepFormModal({
     }
     setSubmitting(true);
     try {
+      const settings = {
+        stepDescription,
+        // sign_document
+        notifyAgentOnSign,
+        needsAgentApproval,
+        templateName,
+        selectedDbDocId,
+        // provide_access
+        accessFields,
+        assignValuesNow,
+        // talent_confirmation
+        confirmationButtonText,
+        // calendly & vimeo
+        addLinkNow,
+        allowCannotAttend,
+        // view_resources
+        uploadFilesNow,
+        selectedResourceFileName: selectedResourceFile ? selectedResourceFile.name : (htmlContent || ''),
+        // upload_files
+        allowedFileTypes,
+        requireAgentApproval,
+        // complete_quiz
+        quizQuestions,
+        quizApprovalNeeded: requireAgentApproval,
+        // assign_agent
+        assignAgentNow,
+        assignedAgentId,
+        // agent_approval
+        alsoAssignAgent,
+
+        // Approval & Rejection action configs (Send Email & Send Notification)
+        approvalSendEmail,
+        approvalEmailTemplateId,
+        approvalSendNotification,
+        approvalNotificationTitle,
+        approvalNotificationDescription,
+
+        rejectionSendEmail,
+        rejectionEmailTemplateId,
+        rejectionSendNotification,
+        rejectionNotificationTitle,
+        rejectionNotificationDescription,
+      };
+
+      // Compile updated outcomes reflecting approval and rejection action settings
+      let compiledOutcomes = outcomes && outcomes.length > 0 ? [...outcomes] : [...(selectedType.defaultOutcomes || [])];
+
+      const apprTmpl = emailTemplatesList.find((t) => String(t.id) === String(approvalEmailTemplateId));
+      const rejTmpl = emailTemplatesList.find((t) => String(t.id) === String(rejectionEmailTemplateId));
+
+      compiledOutcomes = compiledOutcomes.map((o) => {
+        const titleLower = (o.title || '').toLowerCase();
+        if (titleLower.includes('approve') || o.id === 'out-sign-appr' || o.id === 'out-ap-1') {
+          const acts = ['Record approval date'];
+          if (approvalSendEmail) {
+            acts.push(apprTmpl ? `Send email "${apprTmpl.title}"` : 'Send email notification');
+          }
+          if (approvalSendNotification) {
+            acts.push(approvalNotificationTitle ? `Send notification "${approvalNotificationTitle}"` : 'Send in-app notification');
+          }
+          acts.push('Complete the stage — the next stage opens automatically');
+          return { ...o, actions: acts };
+        }
+        if (titleLower.includes('reject') || o.id === 'out-sign-rej' || o.id === 'out-ap-2') {
+          const acts = ["Capture the agent's reason (required)"];
+          if (rejectionSendEmail) {
+            acts.push(rejTmpl ? `Send email "${rejTmpl.title}"` : 'Send email with the reason');
+          }
+          if (rejectionSendNotification) {
+            acts.push(rejectionNotificationTitle ? `Send notification "${rejectionNotificationTitle}"` : 'Send in-app notification');
+          }
+          acts.push('Return the talent to previous step');
+          return { ...o, actions: acts };
+        }
+        return o;
+      });
+
+      let noteValue = htmlContent;
+      if (selectedKind === 'provide_access') {
+        noteValue = stepDescription || 'Provide access details';
+      } else if (selectedKind === 'upload_files') {
+        noteValue = allowedFileTypes.join(' · ');
+      } else if (selectedKind === 'complete_quiz') {
+        noteValue = `${quizQuestions.length} question${quizQuestions.length === 1 ? '' : 's'}`;
+      } else if (selectedKind === 'talent_confirmation') {
+        noteValue = stepDescription;
+      } else if (selectedKind === 'sign_document') {
+        noteValue = templateName || htmlContent || 'Dropbox Document';
+      }
+
       await onSubmit({
         kind: selectedKind,
+        type: selectedKind,
         title: title.trim(),
         actor: selectedType.actor,
-        note: htmlContent,
-        outcomes,
+        note: noteValue,
+        outcomes: compiledOutcomes,
         conditions,
-        ...(selectedKind === 'sign_document' && {
-          notifyAgentOnSign,
-          needsAgentApproval,
-          showDocToTalentOnceSigned,
-          templateName,
-          selectedDbDocId,
-        }),
+        settings,
+        ...settings,
       });
       toasts.step.saved(mode === 'edit');
     } catch {
@@ -735,6 +1508,33 @@ export default function StepFormModal({
       setSubmitting(false);
     }
   }
+
+  const talentSteps = STEP_TYPES.filter((t) => t.actor === 'talent');
+  const agentSteps = STEP_TYPES.filter((t) => t.actor === 'agent');
+
+  const approvalActionProps = {
+    approvalSendEmail,
+    setApprovalSendEmail,
+    approvalEmailTemplateId,
+    setApprovalEmailTemplateId,
+    approvalSendNotification,
+    setApprovalSendNotification,
+    approvalNotificationTitle,
+    setApprovalNotificationTitle,
+    approvalNotificationDescription,
+    setApprovalNotificationDescription,
+    rejectionSendEmail,
+    setRejectionSendEmail,
+    rejectionEmailTemplateId,
+    setRejectionEmailTemplateId,
+    rejectionSendNotification,
+    setRejectionSendNotification,
+    rejectionNotificationTitle,
+    setRejectionNotificationTitle,
+    rejectionNotificationDescription,
+    setRejectionNotificationDescription,
+    emailTemplatesList,
+  };
 
   const modalTitle = (
     <div>
@@ -747,41 +1547,40 @@ export default function StepFormModal({
     </div>
   );
 
-  const talentSteps = STEP_TYPES.filter((t) => t.actor === 'talent');
-  const agentSteps = STEP_TYPES.filter((t) => t.actor === 'agent');
-
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={modalTitle}
-      width={1240}
+      width={1200}
       disableClose={submitting}
       footer={
         <div className="d-flex align-items-center justify-content-between w-100">
-          <div className="text-muted fs-8" style={{ color: '#888' }}>
+          <div className="text-muted" style={{ fontSize: '12px', color: '#64748b' }}>
             Saved to draft v1.5 · live talent are unaffected until you publish
           </div>
           <div className="d-flex align-items-center gap-2">
             <button
               type="button"
-              className="btn btn-light px-5"
+              className="btn btn-light"
               onClick={onClose}
               disabled={submitting}
-              style={{ borderRadius: '6px', fontWeight: 500 }}
+              style={{ borderRadius: '8px', fontWeight: 500, padding: '8px 20px', fontSize: '13.5px' }}
             >
               Cancel
             </button>
             <button
               type="button"
-              className="btn btn-primary px-6"
+              className="btn btn-primary"
               onClick={handleSubmit}
               disabled={submitting}
               style={{
                 backgroundColor: '#0066fe',
                 borderColor: '#0066fe',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 fontWeight: 600,
+                padding: '8px 24px',
+                fontSize: '13.5px',
               }}
             >
               {submitting ? 'Processing…' : mode === 'edit' ? 'Save changes' : 'Add step'}
@@ -790,33 +1589,34 @@ export default function StepFormModal({
         </div>
       }
     >
-      {error && <div className="alert alert-danger py-2 mb-4 fs-8">{error}</div>}
+      {error && <div className="alert alert-danger py-2 mb-4 fs-8 rounded-3">{error}</div>}
 
       <div
         className="d-flex rounded-3 overflow-hidden border"
         style={{
-          height: '680px',
-          maxHeight: 'calc(85vh - 80px)',
-          borderColor: '#e5e7eb',
+          height: '670px',
+          maxHeight: 'calc(85vh - 70px)',
+          borderColor: '#e2e8f0',
           backgroundColor: '#fff',
         }}
       >
         {/* LEFT COLUMN: Step Type Selector */}
         <div
-          className="p-4 border-end"
+          className="border-end"
           style={{
-            width: '320px',
+            width: '300px',
             flexShrink: 0,
             overflowY: 'auto',
             backgroundColor: '#ffffff',
-            borderColor: '#e5e7eb',
+            borderColor: '#e2e8f0',
+            padding: '20px 16px',
           }}
         >
           {/* TALENT SIDE SECTION */}
           <div className="mb-4">
             <div
-              className="text-uppercase fw-bold mb-2 fs-9"
-              style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
+              className="text-uppercase fw-bold mb-2 px-1"
+              style={{ color: '#64748b', letterSpacing: '0.07em', fontSize: '11px' }}
             >
               TALENT SIDE
             </div>
@@ -829,27 +1629,30 @@ export default function StepFormModal({
                     onClick={() => handleSelectKind(st)}
                     className="p-3 rounded-3 cursor-pointer transition-all"
                     style={{
-                      border: isSelected ? '2px solid #0066fe' : '1px solid #e5e7eb',
-                      backgroundColor: isSelected ? '#ffffff' : '#ffffff',
-                      boxShadow: isSelected ? '0 2px 8px rgba(0, 102, 254, 0.06)' : 'none',
+                      border: isSelected ? '2px solid #0066fe' : '1px solid #e2e8f0',
+                      backgroundColor: isSelected ? '#f0f7ff' : '#ffffff',
+                      boxShadow: isSelected ? '0 2px 8px rgba(0, 102, 254, 0.08)' : 'none',
                       cursor: 'pointer',
                     }}
                   >
                     <div className="d-flex align-items-center justify-content-between mb-1">
-                      <span className="fw-semibold text-dark fs-7">{st.title}</span>
+                      <span className={`fs-7 ${isSelected ? 'fw-bold text-primary' : 'fw-semibold text-dark'}`} style={{ fontSize: '13px' }}>
+                        {st.title}
+                      </span>
                       <span
-                        className="badge rounded-pill fs-9"
+                        className="badge rounded-pill"
                         style={{
                           backgroundColor: '#e0eeff',
                           color: '#0066fe',
                           fontWeight: 600,
                           padding: '3px 8px',
+                          fontSize: '10.5px',
                         }}
                       >
                         {st.badge}
                       </span>
                     </div>
-                    <div className="fs-8 text-muted" style={{ lineHeight: '1.35', color: '#6b7280' }}>
+                    <div className="text-muted" style={{ fontSize: '12px', lineHeight: '1.4', color: '#64748b' }}>
                       {st.description}
                     </div>
                   </div>
@@ -861,8 +1664,8 @@ export default function StepFormModal({
           {/* AGENT SIDE SECTION */}
           <div>
             <div
-              className="text-uppercase fw-bold mb-2 fs-9"
-              style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
+              className="text-uppercase fw-bold mb-2 px-1 pt-3 border-top"
+              style={{ color: '#64748b', letterSpacing: '0.07em', fontSize: '11px', borderColor: '#f1f5f9' }}
             >
               AGENT SIDE
             </div>
@@ -875,27 +1678,30 @@ export default function StepFormModal({
                     onClick={() => handleSelectKind(st)}
                     className="p-3 rounded-3 cursor-pointer transition-all"
                     style={{
-                      border: isSelected ? '2px solid #0066fe' : '1px solid #e5e7eb',
-                      backgroundColor: isSelected ? '#ffffff' : '#ffffff',
-                      boxShadow: isSelected ? '0 2px 8px rgba(0, 102, 254, 0.06)' : 'none',
+                      border: isSelected ? '2px solid #0066fe' : '1px solid #e2e8f0',
+                      backgroundColor: isSelected ? '#f0f7ff' : '#ffffff',
+                      boxShadow: isSelected ? '0 2px 8px rgba(0, 102, 254, 0.08)' : 'none',
                       cursor: 'pointer',
                     }}
                   >
                     <div className="d-flex align-items-center justify-content-between mb-1">
-                      <span className="fw-semibold text-dark fs-7">{st.title}</span>
+                      <span className={`fs-7 ${isSelected ? 'fw-bold text-primary' : 'fw-semibold text-dark'}`} style={{ fontSize: '13px' }}>
+                        {st.title}
+                      </span>
                       <span
-                        className="badge rounded-pill fs-9"
+                        className="badge rounded-pill"
                         style={{
-                          backgroundColor: '#f3f4f6',
-                          color: '#4b5563',
+                          backgroundColor: '#f1f5f9',
+                          color: '#475569',
                           fontWeight: 600,
                           padding: '3px 8px',
+                          fontSize: '10.5px',
                         }}
                       >
                         {st.badge}
                       </span>
                     </div>
-                    <div className="fs-8 text-muted" style={{ lineHeight: '1.35', color: '#6b7280' }}>
+                    <div className="text-muted" style={{ fontSize: '12px', lineHeight: '1.4', color: '#64748b' }}>
                       {st.description}
                     </div>
                   </div>
@@ -905,10 +1711,11 @@ export default function StepFormModal({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Configuration & Preview Form */}
+        {/* RIGHT COLUMN: Configuration Form */}
         <div
-          className="p-5 flex-grow-1"
+          className="flex-grow-1"
           style={{
+            padding: '28px 36px',
             overflowY: 'auto',
             backgroundColor: '#ffffff',
           }}
@@ -916,531 +1723,68 @@ export default function StepFormModal({
           {/* Header Banner for Selected Type */}
           <div className="mb-4 pb-3 border-bottom" style={{ borderColor: '#f1f5f9' }}>
             <div className="d-flex align-items-center gap-2 mb-1">
-              <h4 className="fw-bold text-dark fs-4 m-0">{selectedType.title}</h4>
+              <h4 className="fw-bold text-dark m-0" style={{ fontSize: '20px' }}>{selectedType.title}</h4>
               <span
-                className="badge rounded-pill fs-9"
+                className="badge rounded-pill"
                 style={{
-                  backgroundColor: selectedType.actor === 'talent' ? '#e0eeff' : '#f3f4f6',
-                  color: selectedType.actor === 'talent' ? '#0066fe' : '#4b5563',
+                  backgroundColor: selectedType.actor === 'talent' ? '#e0eeff' : '#f1f5f9',
+                  color: selectedType.actor === 'talent' ? '#0066fe' : '#475569',
                   fontWeight: 600,
-                  padding: '3px 8px',
+                  padding: '3px 9px',
+                  fontSize: '11px',
                 }}
               >
                 {selectedType.badge}
               </span>
             </div>
-            <div className="text-muted fs-7" style={{ color: '#6b7280' }}>{selectedType.description}</div>
+            <div className="text-muted" style={{ fontSize: '13px', color: '#64748b', marginTop: '3px' }}>{selectedType.description}</div>
           </div>
 
-          {/* SECTION 1: SETTINGS */}
-          <div className="mb-5">
-            <div
-              className="text-uppercase fw-bold mb-3 fs-9"
-              style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
-            >
-              SETTINGS
-            </div>
+          <div>
 
+            {/* 1) STEP NAME (COMMON TO ALL) */}
             <div className="mb-4">
-              <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151' }}>Step name</label>
+              <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                Step name <span className="text-danger">*</span>
+              </label>
               <input
                 type="text"
-                className="form-control px-3 py-1.5 fs-8"
-                placeholder="e.g. View NDA Content"
+                className="form-control px-3"
+                placeholder={`e.g. ${selectedType.defaultTitle}`}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
               />
             </div>
 
-            {['calendly', 'vimeo'].includes(selectedKind) ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder={selectedType.defaultSecondFieldValue}
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
+            {/* --- SPECIFIC FORM FIELDS PER STEP TYPE --- */}
 
-                {/* Link */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Link
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder={selectedType.defaultFieldValue}
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
+            {/* 1. VIEW CONTENT */}
+            {selectedKind === 'view_content' && (
+              <div className="mb-4">
+                <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                  HTML Content
+                </label>
+                <div className="text-muted mb-2" style={{ fontSize: '12px', color: '#64748b' }}>
+                  Enter rich formatted text that the talent will read directly inside the app.
                 </div>
+                <RichTextEditor
+                  value={htmlContent}
+                  onChange={(html) => setHtmlContent(html)}
+                  placeholder="Enter HTML / rich text content here..."
+                  height={220}
+                />
+              </div>
+            )}
 
-                {/* Checkbox 1: Add the link now */}
-                <div className="d-flex align-items-start gap-2 mb-3.5">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="addLinkNow"
-                    checked={addLinkNow}
-                    onChange={(e) => setAddLinkNow(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="addLinkNow"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Add the link now
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Otherwise the agent adds it per talent, later
-                    </div>
-                  </div>
-                </div>
-
-                {/* Checkbox 2: Let the talent choose "cannot attend" */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="allowCannotAttend"
-                    checked={allowCannotAttend}
-                    onChange={(e) => setAllowCannotAttend(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="allowCannotAttend"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Let the talent choose "cannot attend"
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Sends the reason to the assigned agent
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'view_resources' ? (
-              <>
-                {/* Checkbox: Upload the files now */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="uploadFilesNow"
-                    checked={uploadFilesNow}
-                    onChange={(e) => setUploadFilesNow(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="uploadFilesNow"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Upload the files now
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Otherwise the agent uploads them per talent, later
-                    </div>
-                  </div>
-                </div>
-
-                {/* Files Selection - Only visible when "Upload the files now" is checked */}
-                {uploadFilesNow && (
-                  <div className="mb-4">
-                    <label className="form-label text-dark fs-8 mb-1.5" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
-                      Select Resource File
-                    </label>
-                    <div className="d-flex align-items-center gap-2">
-                      <div
-                        className="form-control px-3 py-1.5 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
-                        onClick={() => resourceFileInputRef.current?.click()}
-                        style={{
-                          borderColor: '#e5e7eb',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          cursor: 'pointer',
-                          height: '38px',
-                        }}
-                      >
-                        <span className={selectedResourceFile || htmlContent ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '13px' }}>
-                          {selectedResourceFile ? `📁 ${selectedResourceFile.name}` : (htmlContent ? `📁 ${htmlContent}` : 'Choose Resource File (Folder, PDF, Video, Images)...')}
-                        </span>
-                        <span className="btn btn-sm btn-light border py-0.5 px-2.5 text-dark fs-9 flex-shrink-0 ms-1.5" style={{ fontSize: '11.5px', borderRadius: '4px', fontWeight: 500 }}>
-                          Browse
-                        </span>
-                      </div>
-
-                      {(selectedResourceFile || htmlContent) && (
-                        <button
-                          type="button"
-                          className="btn btn-light-danger btn-icon flex-shrink-0"
-                          title="Clear selected file"
-                          onClick={() => {
-                            setSelectedResourceFile(null);
-                            setHtmlContent('');
-                            if (resourceFileInputRef.current) resourceFileInputRef.current.value = '';
-                          }}
-                          style={{ height: '38px', width: '38px', borderRadius: '6px' }}
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      ref={resourceFileInputRef}
-                      type="file"
-                      className="d-none"
-                      onChange={handleResourceFileChange}
-                    />
-                    <div className="text-muted fs-8 mt-1.5" style={{ fontSize: '12px', color: '#6b7280' }}>
-                      Select a resource document, guide, image, or video file to attach to this step.
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : selectedKind === 'upload_files' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Follow the guide before shooting"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Allowed types */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Allowed types
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Zip · Video · Images · PDF"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Checkbox: Require agent approval */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="requireAgentApproval"
-                    checked={requireAgentApproval}
-                    onChange={(e) => setRequireAgentApproval(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="requireAgentApproval"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Require agent approval
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Approve completes the step, reject reopens the upload
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'complete_quiz' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Answer after the workshop"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Questions */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Questions
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Short · Long · Multiple choice · Single choice · True/False · File upload"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Checkbox: Require agent approval */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="requireQuizApproval"
-                    checked={requireAgentApproval}
-                    onChange={(e) => setRequireAgentApproval(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="requireQuizApproval"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Require agent approval
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Approve completes the step, reject reopens the quiz
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'assign_agent' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Pick the agent who will guide the talent"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Checkbox 1: Assign the agent now */}
-                <div className="d-flex align-items-start gap-2 mb-3.5">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="assignAgentNow"
-                    checked={assignAgentNow}
-                    onChange={(e) => setAssignAgentNow(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="assignAgentNow"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Assign the agent now
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Otherwise the agent is picked per talent, later
-                    </div>
-                  </div>
-                </div>
-
-                {/* Checkbox 2: Ask the assigned agent for details */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="askAgentForDetails"
-                    checked={askAgentForDetails}
-                    onChange={(e) => setAskAgentForDetails(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="askAgentForDetails"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Ask the assigned agent for details
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Date, time, location and contact are collected from them
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'mark_attendance' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Record attendance after the session"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Outcomes */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Outcomes
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Attend / Not attend — each with its own actions"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-              </>
-            ) : selectedKind === 'agent_approval' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Confirm the homework is acceptable"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Outcomes */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Outcomes
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Approve / Reject — each with its own actions"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Checkbox: Also assign an agent */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="alsoAssignAgent"
-                    checked={alsoAssignAgent}
-                    onChange={(e) => setAlsoAssignAgent(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="alsoAssignAgent"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Also assign an agent
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Optional — routes the decision to a named agent
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'provide_access' ? (
-              <>
-                {/* Description */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Use these details to log in"
-                    value={stepDescription}
-                    onChange={(e) => setStepDescription(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Fields */}
-                <div className="mb-4">
-                  <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#9ca3af', fontWeight: 400 }}>
-                    Fields
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder="Name · type · value — add as many as needed"
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                  />
-                </div>
-
-                {/* Checkbox: Assign the values now */}
-                <div className="d-flex align-items-start gap-2 mb-4">
-                  <input
-                    className="form-check-input mt-1"
-                    type="checkbox"
-                    id="assignValuesNow"
-                    checked={assignValuesNow}
-                    onChange={(e) => setAssignValuesNow(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: 0, marginRight: '8px' }}
-                  />
-                  <div>
-                    <label
-                      className="form-check-label text-dark fs-8 cursor-pointer mb-0"
-                      htmlFor="assignValuesNow"
-                      style={{ fontSize: '14px', color: '#1f2937', fontWeight: 400 }}
-                    >
-                      Assign the values now
-                    </label>
-                    <div className="text-muted fs-8" style={{ fontSize: '13px', color: '#9ca3af' }}>
-                      Otherwise the agent fills them in per talent, later
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : selectedKind === 'sign_document' ? (
-              <div className="row g-4 mb-4">
-                {/* COL 6: Select Existing Document Template */}
+            {/* 2. SIGN DOCUMENT */}
+            {selectedKind === 'sign_document' && (
+              <div className="row g-3 mb-4">
+                {/* 2) Upload Document (Dropbox Process) */}
                 <div className="col-md-6">
-                  <div className="h-100 p-3 rounded-3 border bg-light d-flex flex-column justify-content-between" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="h-100 p-3 rounded-3 border d-flex flex-column justify-content-between" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
                     <div>
-                      <label className="form-label text-dark fs-8 mb-1.5 d-flex align-items-center justify-content-between" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
+                      <label className="form-label text-dark mb-2 d-flex align-items-center justify-content-between" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600 }}>
                         <span>Document Template (from tbl_dropbox_docs)</span>
                         {selectedDbDocId && (
                           <span
@@ -1457,10 +1801,10 @@ export default function StepFormModal({
                         )}
                       </label>
                       <select
-                        className="form-select px-3 py-1.5 fs-8 bg-white"
+                        className="form-select px-3 bg-white"
                         value={selectedDbDocId}
                         onChange={handleSelectDbDoc}
-                        style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px', color: '#374151' }}
+                        style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13px', height: '38px', color: '#334155' }}
                       >
                         <option value="">-- Select saved template list ({dbDocs.length}) --</option>
                         {dbDocs.map((doc) => (
@@ -1470,34 +1814,31 @@ export default function StepFormModal({
                         ))}
                       </select>
                     </div>
-                    <div className="mt-3 text-muted" style={{ fontSize: '12px' }}>
+                    <div className="mt-3 text-muted" style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
                       💡 Select an existing document template from the database list to automatically attach it to this step.
                     </div>
                   </div>
                 </div>
 
-                {/* COL 6: Template Name, Document File & Dropbox Sign Status */}
                 <div className="col-md-6">
-                  <div className="p-3 rounded-3 border bg-white" style={{ borderColor: '#e5e7eb' }}>
-                    {/* Template Name Input */}
+                  <div className="p-3 rounded-3 border bg-white" style={{ borderColor: '#e2e8f0' }}>
                     <div className="mb-3">
-                      <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
+                      <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
                         Template Name
                       </label>
                       <input
                         type="text"
-                        className="form-control px-3 py-1.5 fs-8"
+                        className="form-control px-3"
                         placeholder="e.g. Standard NDA Document"
                         value={templateName}
                         onChange={(e) => setTemplateName(e.target.value)}
-                        style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                        style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
                       />
                     </div>
 
-                    {/* Document File & Dropbox Sign Status */}
                     <div>
-                      <label className="form-label text-dark fs-8 mb-1.5 d-flex align-items-center justify-content-between" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
-                        <span>Document File & Dropbox Sign Status</span>
+                      <label className="form-label text-dark mb-1 d-flex align-items-center justify-content-between" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600 }}>
+                        <span>Upload Document File & Dropbox Sign</span>
                         {dropboxTemplateInfo && (
                           <span
                             className="text-primary cursor-pointer fw-normal"
@@ -1510,29 +1851,23 @@ export default function StepFormModal({
                       </label>
 
                       {dropboxTemplateInfo ? (
-                        /* After Template Creation / Selection */
                         <div
-                          className="border rounded-3 p-2.5 bg-light d-flex align-items-center justify-content-between gap-2"
-                          style={{ borderColor: '#d1d5db' }}
+                          className="border rounded-3 p-3 bg-light d-flex align-items-center justify-content-between gap-2"
+                          style={{ borderColor: '#e2e8f0' }}
                         >
                           <div className="d-flex align-items-center gap-2 overflow-hidden">
                             <div
                               className="d-flex align-items-center justify-content-center rounded-2 flex-shrink-0"
-                              style={{ width: '34px', height: '34px', backgroundColor: '#eff6ff', color: '#0061fe' }}
+                              style={{ width: '36px', height: '36px', backgroundColor: '#eff6ff', color: '#0061fe', fontSize: '16px' }}
                             >
-                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                              </svg>
+                              📄
                             </div>
                             <div className="overflow-hidden">
-                              <div className="fw-bold text-dark fs-7 text-truncate mb-0.5" style={{ fontSize: '12.5px' }}>
-                                📄 {templateName || (selectedDocFile ? selectedDocFile.name : (dropboxTemplateInfo.fileName || 'Wilhelmina NDA Document'))}
+                              <div className="fw-bold text-dark text-truncate mb-1" style={{ fontSize: '13px' }}>
+                                {templateName || (selectedDocFile ? selectedDocFile.name : (dropboxTemplateInfo.fileName || 'Wilhelmina NDA Document'))}
                               </div>
                               <span
-                                className="badge rounded-pill text-capitalize px-2 py-0.5"
+                                className="badge rounded-pill text-capitalize px-2 py-1"
                                 style={{
                                   fontSize: '10.5px',
                                   fontWeight: 600,
@@ -1546,10 +1881,10 @@ export default function StepFormModal({
                           </div>
 
                           {dropboxTemplateInfo.status === 'draft' && (
-                            <div className="d-flex align-items-center gap-1.5 flex-shrink-0">
+                            <div className="d-flex align-items-center gap-2 flex-shrink-0">
                               <button
                                 type="button"
-                                className="btn btn-outline-primary px-2.5 py-1 d-flex align-items-center gap-1"
+                                className="btn btn-outline-primary px-3 py-1 d-flex align-items-center gap-1"
                                 onClick={handleCheckStatus}
                                 disabled={checkingStatus}
                                 style={{
@@ -1562,55 +1897,47 @@ export default function StepFormModal({
                                   height: '34px',
                                 }}
                               >
-                                {checkingStatus ? (
-                                  <>
-                                    <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                                    Checking...
-                                  </>
-                                ) : (
-                                  <span>🔍 Check Status</span>
-                                )}
+                                {checkingStatus ? 'Checking...' : '🔍 Check Status'}
                               </button>
                             </div>
                           )}
                         </div>
                       ) : (
-                        /* Initial File Selection View */
                         <div className="d-flex align-items-center gap-2">
                           <div
-                            className="form-control px-3 py-1.5 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
+                            className="form-control px-3 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer bg-white"
                             onClick={() => docFileInputRef.current?.click()}
                             style={{
-                              borderColor: '#e5e7eb',
-                              borderRadius: '6px',
+                              borderColor: '#cbd5e1',
+                              borderRadius: '8px',
                               fontSize: '13px',
                               cursor: 'pointer',
-                              height: '36px',
+                              height: '38px',
                             }}
                           >
                             <span className={selectedDocFile ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '13px' }}>
                               {selectedDocFile ? `📄 ${selectedDocFile.name}` : 'Choose Document File...'}
                             </span>
-                            <span className="btn btn-sm btn-light border py-0.5 px-2 text-dark fs-9 flex-shrink-0 ms-1.5" style={{ fontSize: '11.5px', borderRadius: '4px' }}>
+                            <span className="btn btn-sm btn-light border py-1 px-2 text-dark flex-shrink-0 ms-2" style={{ fontSize: '11.5px', borderRadius: '4px', fontWeight: 500 }}>
                               Browse
                             </span>
                           </div>
 
                           <button
                             type="button"
-                            className="btn px-3 py-1.5 flex-shrink-0 d-flex align-items-center gap-1"
+                            className="btn px-3 flex-shrink-0 d-flex align-items-center gap-1"
                             disabled={!selectedDocFile}
                             onClick={() => setDropboxEditorOpen(true)}
                             style={{
                               backgroundColor: selectedDocFile ? '#0061fe' : '#e2e8f0',
                               borderColor: selectedDocFile ? '#0061fe' : '#cbd5e1',
-                              borderRadius: '6px',
+                              borderRadius: '8px',
                               fontSize: '13px',
                               fontWeight: 600,
                               color: selectedDocFile ? '#ffffff' : '#94a3b8',
                               cursor: selectedDocFile ? 'pointer' : 'not-allowed',
                               whiteSpace: 'nowrap',
-                              height: '36px',
+                              height: '38px',
                             }}
                           >
                             <span>✍️ Create Template</span>
@@ -1629,458 +1956,1001 @@ export default function StepFormModal({
                   </div>
                 </div>
 
-                {/* Sign Document Specific Checkboxes */}
-                <div className="col-12 mt-4 pt-1">
-                  <div className="d-flex flex-column gap-3">
-                    <div className="d-flex align-items-start gap-2">
+                {/* Checkboxes: 3) Notify Agent Once Document Signed & 4) Need Agent Approval */}
+                <div className="col-12 mt-2">
+                  <div className="d-flex flex-column gap-3 mb-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                    <div className="d-flex align-items-start gap-3">
                       <input
-                        className="form-check-input mt-1"
+                        className="form-check-input mt-1 flex-shrink-0"
                         type="checkbox"
                         id="notifyAgentOnSign"
                         checked={notifyAgentOnSign}
                         onChange={(e) => setNotifyAgentOnSign(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
+                        style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
                       />
                       <div>
-                        <label
-                          className="form-check-label fw-bold text-dark fs-8 cursor-pointer mb-0"
-                          htmlFor="notifyAgentOnSign"
-                          style={{ fontSize: '13.5px' }}
-                        >
-                          Notify agent once the document is signed
+                        <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="notifyAgentOnSign" style={{ fontSize: '13.5px' }}>
+                          Notify Agent Once Document Signed
                         </label>
-                        <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          Dropbox webhook — no polling
+                        <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                          Dropbox webhook triggers notification immediately upon signature completion
                         </div>
                       </div>
                     </div>
 
-                    <div className="d-flex align-items-start gap-2">
+                    <div className="d-flex align-items-start gap-3 pt-3 border-top" style={{ borderColor: '#edf2f7' }}>
                       <input
-                        className="form-check-input mt-1"
+                        className="form-check-input mt-1 flex-shrink-0"
                         type="checkbox"
                         id="needsAgentApproval"
                         checked={needsAgentApproval}
-                        onChange={(e) => setNeedsAgentApproval(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
+                        onChange={(e) => handleToggleNeedsAgentApproval(e.target.checked)}
+                        style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
                       />
                       <div>
-                        <label
-                          className="form-check-label fw-bold text-dark fs-8 cursor-pointer mb-0"
-                          htmlFor="needsAgentApproval"
-                          style={{ fontSize: '13.5px' }}
-                        >
-                          Needs agent approval
+                        <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="needsAgentApproval" style={{ fontSize: '13.5px' }}>
+                          Need Agent Approval
                         </label>
-                        <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          Adds the Approve and Reject actions below
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="d-flex align-items-start gap-2">
-                      <input
-                        className="form-check-input mt-1"
-                        type="checkbox"
-                        id="showDocToTalentOnceSigned"
-                        checked={showDocToTalentOnceSigned}
-                        onChange={(e) => setShowDocToTalentOnceSigned(e.target.checked)}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: 0, marginRight: '8px' }}
-                      />
-                      <div>
-                        <label
-                          className="form-check-label fw-bold text-dark fs-8 cursor-pointer mb-0"
-                          htmlFor="showDocToTalentOnceSigned"
-                          style={{ fontSize: '13.5px' }}
-                        >
-                          Show the document to the talent once signed
-                        </label>
-                        <div className="text-muted fs-8" style={{ fontSize: '12px', color: '#9ca3af' }}>
-                          The signed copy stays openable in this stage
+                        <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                          If selected, includes Approve and Reject actions requiring agent review
                         </div>
                       </div>
                     </div>
                   </div>
+
+                  {needsAgentApproval && (
+                    <div className="mb-2">
+                      <ApprovalRejectionActionConfig idPrefix="sign-doc" {...approvalActionProps} />
+                    </div>
+                  )}
                 </div>
               </div>
-            ) : (
-              <div className="mb-4">
-                <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>
-                  {selectedType.fieldLabel || 'HTML content'}
-                </label>
+            )}
 
-                {selectedKind === 'view_content' ? (
-                  <RichTextEditor
-                    value={htmlContent}
-                    onChange={(html) => setHtmlContent(html)}
-                    placeholder="Rich text editor"
-                    height={160}
-                  />
-                ) : (
+            {/* 3. PROVIDE ACCESS */}
+            {selectedKind === 'provide_access' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
                   <input
                     type="text"
-                    className="form-control px-3 py-1.5 fs-8"
-                    placeholder={selectedType.defaultFieldValue}
-                    value={htmlContent}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
+                    className="form-control px-3"
+                    placeholder="e.g. Use these details to log in to Portfolio Pad"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
                   />
-                )}
-              </div>
-            )}
+                </div>
 
-            {!['calendly', 'vimeo', 'view_resources', 'upload_files', 'complete_quiz', 'assign_agent', 'mark_attendance', 'agent_approval', 'provide_access', 'sign_document'].includes(selectedKind) && selectedType.secondFieldLabel && (
-              <div className="mb-4">
-                <label className="form-label text-dark fs-8 mb-1" style={{ fontSize: '13px', color: '#374151' }}>
-                  {selectedType.secondFieldLabel}
-                </label>
-                <input
-                  type="text"
-                  className="form-control px-3 py-1.5 fs-8"
-                  placeholder={selectedType.defaultSecondFieldValue}
-                  value={secondFieldValue}
-                  onChange={(e) => setSecondFieldValue(e.target.value)}
-                  style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', height: '36px' }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* SECTION 2: OUTCOMES AND WHAT HAPPENS */}
-          <div className="mb-5">
-            <div className="d-flex align-items-center gap-2 mb-3">
-              <div
-                className="text-uppercase fw-bold fs-9"
-                style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
-              >
-                OUTCOMES AND WHAT HAPPENS
-              </div>
-              <span className="fs-8 text-muted" style={{ color: '#9ca3af', fontSize: '12px' }}>
-                This is where the workflow actually lives
-              </span>
-            </div>
-
-            {['provide_access', 'calendly', 'vimeo', 'view_resources', 'complete_quiz', 'assign_agent', 'mark_attendance'].includes(selectedKind) ? (
-              <div
-                className="border rounded-3 p-3.5"
-                style={{
-                  borderColor: '#e5e7eb',
-                  backgroundColor: '#ffffff',
-                  color: '#4b5563',
-                  fontSize: '14px',
-                  padding: '10px 12px',
-                }}
-              >
-                Display-only step — nothing to resolve. It can still unlock the step after it once the talent opens it.
-              </div>
-            ) : (
-              <>
-                <div className="d-flex flex-column gap-3 mb-3">
-                  {outcomes.map((out) => (
-                    <div
-                      key={out.id}
-                      className="border rounded-3 p-3 transition-all"
-                      style={{
-                        borderColor: out.checked ? '#d1d5db' : '#f3f4f6',
-                        backgroundColor: out.checked ? '#ffffff' : '#f9fafb',
-                        boxShadow: out.checked ? '0 1px 3px rgba(0, 0, 0, 0.04)' : 'none',
-                        borderRadius: '10px',
-                      }}
+                {/* 3) Add Multiple Fields with types with Value */}
+                <div className="mb-4">
+                  <div className="d-flex align-items-center justify-content-between mb-2">
+                    <div>
+                      <label className="form-label text-dark mb-0" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600 }}>
+                        Multiple Access Fields (with types & values)
+                      </label>
+                      <div className="text-muted" style={{ fontSize: '12px', color: '#64748b' }}>
+                        Add as many credentials or details as needed (e.g. Username, Password, URL)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary px-3 py-1 d-flex align-items-center gap-1"
+                      onClick={handleAddAccessField}
+                      style={{ borderRadius: '6px', fontSize: '12.5px', fontWeight: 600, height: '32px' }}
                     >
-                      <div className="d-flex align-items-center justify-content-between">
-                        <div className="d-flex align-items-center gap-2">
-                          <input
-                            className="form-check-input mt-0 me-0 ms-0"
-                            type="checkbox"
-                            id={`out-${out.id}`}
-                            checked={out.checked}
-                            onChange={() => toggleOutcome(out.id)}
-                            style={{ cursor: 'pointer', width: '17px', height: '17px', borderRadius: 0, flexShrink: 0 }}
-                          />
-                          <label
-                            className="form-check-label fw-bold text-dark fs-8 cursor-pointer mb-0 ms-1"
-                            htmlFor={`out-${out.id}`}
-                            style={{ fontSize: '14.5px', color: '#111827', marginLeft: '8px' }}
-                          >
-                            {out.title}
-                          </label>
-                        </div>
-                        <div className="d-flex align-items-center gap-2">
-                          {out.checked && (
-                            <span
-                              className="badge fw-normal"
-                              style={{
-                                backgroundColor: '#eff6ff',
-                                color: '#2563eb',
-                                fontSize: '11px',
-                                padding: '4px 8px',
-                                borderRadius: '6px',
-                                fontWeight: 500,
-                              }}
-                            >
-                              {out.actions.length} {out.actions.length === 1 ? 'action' : 'actions'}
-                            </span>
-                          )}
-                          <span
-                            className="text-muted fs-8 px-2 py-0.5 rounded"
-                            style={{ backgroundColor: '#f3f4f6', color: '#6b7280', fontSize: '12px', fontWeight: 500 }}
-                          >
-                            then…
+                      <span>+ Add Field</span>
+                    </button>
+                  </div>
+
+                  <div className="d-flex flex-column gap-2">
+                    {accessFields.map((field, fIdx) => (
+                      <div
+                        key={field.id}
+                        className="p-3 border rounded-3 bg-white d-flex align-items-end gap-2"
+                        style={{ borderColor: '#e2e8f0', boxShadow: '0 1px 2px rgba(0,0,0,0.02)' }}
+                      >
+                        <div className="pb-2 text-center" style={{ width: '28px', flexShrink: 0 }}>
+                          <span className="badge rounded-pill bg-light text-muted px-2 py-1" style={{ fontSize: '11px', fontWeight: 600 }}>
+                            #{fIdx + 1}
                           </span>
                         </div>
+
+                        <div className="flex-grow-1" style={{ minWidth: '150px' }}>
+                          <label className="form-label mb-1 text-muted" style={{ fontSize: '11.5px', fontWeight: 500 }}>Field Name</label>
+                          <input
+                            type="text"
+                            className="form-control px-3"
+                            placeholder="e.g. Username, Portal URL"
+                            value={field.name}
+                            onChange={(e) => handleUpdateAccessField(field.id, 'name', e.target.value)}
+                            style={{ borderColor: '#cbd5e1', borderRadius: '6px', height: '36px', fontSize: '13px' }}
+                          />
+                        </div>
+
+                        <div style={{ width: '130px', flexShrink: 0 }}>
+                          <label className="form-label mb-1 text-muted" style={{ fontSize: '11.5px', fontWeight: 500 }}>Type</label>
+                          <select
+                            className="form-select px-3"
+                            value={field.type}
+                            onChange={(e) => handleUpdateAccessField(field.id, 'type', e.target.value)}
+                            style={{ borderColor: '#cbd5e1', borderRadius: '6px', height: '36px', fontSize: '13px' }}
+                          >
+                            <option value="text">Text</option>
+                            <option value="password">Password</option>
+                            <option value="email">Email</option>
+                            <option value="url">URL / Link</option>
+                            <option value="number">Number</option>
+                          </select>
+                        </div>
+
+                        <div className="flex-grow-1" style={{ minWidth: '160px' }}>
+                          <label className="form-label mb-1 text-muted" style={{ fontSize: '11.5px', fontWeight: 500 }}>Value</label>
+                          <input
+                            type={field.type === 'password' ? 'password' : 'text'}
+                            className="form-control px-3"
+                            placeholder={assignValuesNow ? 'Enter value...' : '(Agent assigns per talent later)'}
+                            value={field.value}
+                            disabled={!assignValuesNow}
+                            onChange={(e) => handleUpdateAccessField(field.id, 'value', e.target.value)}
+                            style={{
+                              borderColor: '#cbd5e1',
+                              borderRadius: '6px',
+                              height: '36px',
+                              fontSize: '13px',
+                              backgroundColor: assignValuesNow ? '#ffffff' : '#f8fafc',
+                            }}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-light-danger btn-sm flex-shrink-0"
+                          title="Remove field"
+                          onClick={() => handleRemoveAccessField(field.id)}
+                          style={{ height: '36px', width: '36px', borderRadius: '6px' }}
+                        >
+                          ✕
+                        </button>
                       </div>
+                    ))}
 
-                      {out.checked && (
-                        <div className="mt-3 d-flex flex-column gap-2">
-                          {out.actions.map((act, idx) => {
-                            const actName = typeof act === 'object' ? act.name || act.fieldName || '' : act;
-                            const kindOptions = ACTION_OPTIONS_PER_KIND[selectedKind] || ACTION_OPTIONS;
-                            const currentOptions = kindOptions.includes(actName) || !actName
-                              ? kindOptions
-                              : [actName, ...kindOptions];
+                    {accessFields.length === 0 && (
+                      <div className="text-center p-4 border border-dashed rounded-3 text-muted" style={{ fontSize: '12.5px', borderColor: '#cbd5e1' }}>
+                        No fields added yet. Click "+ Add Field" above to add access credentials.
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-                            return (
-                              <div
-                                key={idx}
-                                className="d-flex align-items-center justify-content-between border rounded-2 px-3 py-1.5"
-                                style={{
-                                  borderColor: '#e5e7eb',
-                                  backgroundColor: '#f9fafb',
-                                  height: '42px',
-                                  borderRadius: '8px',
-                                }}
+                {/* 4) Checkbox - Assign Now / Agent Assign it Later */}
+                <div className="d-flex align-items-start gap-3 mb-4 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="assignValuesNow"
+                    checked={assignValuesNow}
+                    onChange={(e) => setAssignValuesNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="assignValuesNow" style={{ fontSize: '13.5px' }}>
+                      Assign Now / Agent Assign it Later
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      {assignValuesNow
+                        ? 'Assigning values now directly in this form template'
+                        : 'Agent will fill in the values per talent later when the workflow runs'}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 4. TALENT CONFIRMATION */}
+            {selectedKind === 'talent_confirmation' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <textarea
+                    rows={3}
+                    className="form-control px-3 py-2"
+                    placeholder="e.g. Confirm your profile is complete and photo is uploaded"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px' }}
+                  />
+                  <div className="text-muted mt-1" style={{ fontSize: '12px', color: '#64748b' }}>
+                    Explains what external task the talent must confirm they have completed.
+                  </div>
+                </div>
+
+                {/* 3) Confirmation Button Text */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Confirmation Button Text
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. I have completed this"
+                    value={confirmationButtonText}
+                    onChange={(e) => setConfirmationButtonText(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                  <div className="text-muted mt-1" style={{ fontSize: '12px', color: '#64748b' }}>
+                    Label shown on the confirmation button in the talent app.
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 5. CALENDLY */}
+            {selectedKind === 'calendly' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Pick the seminar session that suits you"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
+
+                {/* 3) Link */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Calendly Link
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="https://calendly.com/your-org/session"
+                    value={htmlContent}
+                    disabled={!addLinkNow}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{
+                      borderColor: '#cbd5e1',
+                      borderRadius: '8px',
+                      fontSize: '13.5px',
+                      height: '38px',
+                      backgroundColor: addLinkNow ? '#ffffff' : '#f8fafc',
+                    }}
+                  />
+                  {!addLinkNow && (
+                    <div className="text-primary mt-1" style={{ fontSize: '12px' }}>
+                      ℹ️ Link will be added by the assigned agent per talent later.
+                    </div>
+                  )}
+                </div>
+
+                {/* 4) Checkbox - Add Link Now / Agent Add Link Later */}
+                <div className="d-flex align-items-start gap-3 mb-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="addCalendlyLinkNow"
+                    checked={addLinkNow}
+                    onChange={(e) => setAddLinkNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="addCalendlyLinkNow" style={{ fontSize: '13.5px' }}>
+                      Add Link Now / Agent Add Link Later
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      {addLinkNow
+                        ? 'Providing the Calendly link now'
+                        : 'Agent will add the personalized Calendly booking link per talent later'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5) Check Box - Allow User to Select Not Attend Option */}
+                <div className="d-flex align-items-start gap-3 mb-4 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="allowCalendlyCannotAttend"
+                    checked={allowCannotAttend}
+                    onChange={(e) => setAllowCannotAttend(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="allowCalendlyCannotAttend" style={{ fontSize: '13.5px' }}>
+                      Allow User to Select Not Attend Option
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      Allows talent to submit a "Cannot attend" reason directly to their assigned agent
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 6. VIMEO */}
+            {selectedKind === 'vimeo' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Watch the full orientation recording"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
+
+                {/* 3) Link */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Vimeo Link
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="https://vimeo.com/123456789"
+                    value={htmlContent}
+                    disabled={!addLinkNow}
+                    onChange={(e) => setHtmlContent(e.target.value)}
+                    style={{
+                      borderColor: '#cbd5e1',
+                      borderRadius: '8px',
+                      fontSize: '13.5px',
+                      height: '38px',
+                      backgroundColor: addLinkNow ? '#ffffff' : '#f8fafc',
+                    }}
+                  />
+                  {!addLinkNow && (
+                    <div className="text-primary mt-1" style={{ fontSize: '12px' }}>
+                      ℹ️ Video link will be assigned by the agent per talent later.
+                    </div>
+                  )}
+                </div>
+
+                {/* 4) Checkbox - Add Link Now / Agent Add Link Later */}
+                <div className="d-flex align-items-start gap-3 mb-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="addVimeoLinkNow"
+                    checked={addLinkNow}
+                    onChange={(e) => setAddLinkNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="addVimeoLinkNow" style={{ fontSize: '13.5px' }}>
+                      Add Link Now / Agent Add Link Later
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      {addLinkNow
+                        ? 'Providing the Vimeo link now'
+                        : 'Agent will add the video link per talent later'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5) Check Box - Allow User to Select Not Attend Option */}
+                <div className="d-flex align-items-start gap-3 mb-4 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="allowVimeoCannotAttend"
+                    checked={allowCannotAttend}
+                    onChange={(e) => setAllowCannotAttend(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="allowVimeoCannotAttend" style={{ fontSize: '13.5px' }}>
+                      Allow User to Select Not Attend Option
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      Allows talent to select they cannot attend or complete this video session
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 7. VIEW RESOURCES */}
+            {selectedKind === 'view_resources' && (
+              <>
+                {/* 2) Upload Files (Folder, Images, Videos, PDF) */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Upload Files (Folder, Images, Videos, PDF)
+                  </label>
+
+                  <div className="d-flex align-items-center gap-2">
+                    <div
+                      className={`form-control px-3 d-flex align-items-center justify-content-between flex-grow-1 cursor-pointer ${uploadFilesNow ? 'bg-white' : 'bg-light'}`}
+                      onClick={() => {
+                        if (!uploadFilesNow) setUploadFilesNow(true);
+                        resourceFileInputRef.current?.click();
+                      }}
+                      style={{
+                        borderColor: '#cbd5e1',
+                        borderRadius: '8px',
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        height: '42px',
+                      }}
+                    >
+                      <span className={selectedResourceFile || htmlContent ? 'text-dark fw-medium text-truncate' : 'text-muted'} style={{ fontSize: '13px' }}>
+                        {selectedResourceFile ? `📁 ${selectedResourceFile.name}` : (htmlContent ? `📁 ${htmlContent}` : (uploadFilesNow ? 'Select Resource File (Folder, Images, Videos, PDF)...' : 'Choose files to upload now (or check below to let agent upload later)'))}
+                      </span>
+                      <span className="btn btn-sm btn-light border py-1 px-3 text-dark flex-shrink-0 ms-2" style={{ fontSize: '12px', borderRadius: '6px', fontWeight: 600 }}>
+                        Browse Files
+                      </span>
+                    </div>
+
+                    {(selectedResourceFile || htmlContent) && (
+                      <button
+                        type="button"
+                        className="btn btn-light-danger btn-icon flex-shrink-0"
+                        title="Clear file"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedResourceFile(null);
+                          setHtmlContent('');
+                          if (resourceFileInputRef.current) resourceFileInputRef.current.value = '';
+                        }}
+                        style={{ height: '42px', width: '42px', borderRadius: '8px' }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    ref={resourceFileInputRef}
+                    type="file"
+                    className="d-none"
+                    onChange={(e) => {
+                      setUploadFilesNow(true);
+                      handleResourceFileChange(e);
+                    }}
+                  />
+                  <div className="text-muted mt-2" style={{ fontSize: '12px', color: '#64748b' }}>
+                    Supported resources: ZIP Folder, Images (PNG/JPG), Videos (MP4), PDF Documents.
+                  </div>
+                </div>
+
+                {/* 3) Checkbox - Upload Now / Agent Upload Later */}
+                <div className="d-flex align-items-start gap-3 mb-4 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="uploadFilesNow"
+                    checked={uploadFilesNow}
+                    onChange={(e) => setUploadFilesNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="uploadFilesNow" style={{ fontSize: '13.5px' }}>
+                      Upload Now / Agent Upload Later
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      {uploadFilesNow
+                        ? 'Uploading resource files now directly in this form'
+                        : 'Agent will upload resource files per talent later'}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 8. UPLOAD FILES */}
+            {selectedKind === 'upload_files' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Follow the guide before shooting your digitals"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
+
+                {/* 3) Allowed Options (Zip, Videos, Images, PDF) */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Allowed Options (Zip, Videos, Images, PDF)
+                  </label>
+                  <div className="text-muted mb-2" style={{ fontSize: '12px', color: '#64748b' }}>
+                    Select which file formats the talent is permitted to submit:
+                  </div>
+
+                  <div className="d-flex align-items-center gap-2 flex-wrap">
+                    {[
+                      { key: 'Zip', label: 'Zip', icon: '📦' },
+                      { key: 'Videos', label: 'Videos', icon: '🎥' },
+                      { key: 'Images', label: 'Images', icon: '🖼️' },
+                      { key: 'PDF', label: 'PDF', icon: '📄' },
+                    ].map((opt) => {
+                      const isAllowed = allowedFileTypes.includes(opt.key);
+                      return (
+                        <div
+                          key={opt.key}
+                          onClick={() => toggleAllowedFileType(opt.key)}
+                          className="d-flex align-items-center gap-2 px-3 py-2 rounded-3 border cursor-pointer transition-all"
+                          style={{
+                            borderColor: isAllowed ? '#0066fe' : '#e2e8f0',
+                            backgroundColor: isAllowed ? '#eff6ff' : '#ffffff',
+                            color: isAllowed ? '#0066fe' : '#334155',
+                            fontWeight: isAllowed ? 600 : 500,
+                            fontSize: '13px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span>{opt.icon}</span>
+                          <span>{opt.label}</span>
+                          <span
+                            className="badge rounded-pill ms-1"
+                            style={{
+                              backgroundColor: isAllowed ? '#0066fe' : '#f1f5f9',
+                              color: isAllowed ? '#ffffff' : '#64748b',
+                              fontSize: '10px',
+                              padding: '2px 7px',
+                            }}
+                          >
+                            {isAllowed ? '✓ Allowed' : 'Disabled'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4) Checkbox - Require Agent Approval */}
+                <div className="mb-4">
+                  <div className="d-flex align-items-start gap-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                    <input
+                      className="form-check-input mt-1 flex-shrink-0"
+                      type="checkbox"
+                      id="requireUploadApproval"
+                      checked={requireAgentApproval}
+                      onChange={(e) => setRequireAgentApproval(e.target.checked)}
+                      style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                    />
+                    <div>
+                      <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="requireUploadApproval" style={{ fontSize: '13.5px' }}>
+                        Require Agent Approval
+                      </label>
+                      <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                        Approve completes the step, reject reopens the upload for talent to reshoot / re-upload
+                      </div>
+                    </div>
+                  </div>
+
+                  {requireAgentApproval && (
+                    <div className="mt-3">
+                      <ApprovalRejectionActionConfig idPrefix="upload-files" {...approvalActionProps} />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* 9. COMPLETE QUIZ */}
+            {selectedKind === 'complete_quiz' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Answer these questions after completing the workshop"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
+
+                {/* 3) Add Questions (Short, Long, Multiple Choice, Single Choice, True / False, File Upload) */}
+                <div className="mb-4">
+                  <div className="d-flex align-items-center justify-content-between mb-2">
+                    <div>
+                      <label className="form-label text-dark mb-0" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600 }}>
+                        Quiz Questions ({quizQuestions.length})
+                      </label>
+                      <div className="text-muted" style={{ fontSize: '12px', color: '#64748b' }}>
+                        Answer types: Short, Long, Multiple Choice, Single Choice, True / False, File Upload
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary px-3 py-1 d-flex align-items-center gap-1"
+                      onClick={handleAddQuizQuestion}
+                      style={{ borderRadius: '6px', fontSize: '12.5px', fontWeight: 600, height: '32px' }}
+                    >
+                      <span>+ Add Question</span>
+                    </button>
+                  </div>
+
+                  <div className="d-flex flex-column gap-3">
+                    {quizQuestions.map((q, qIdx) => (
+                      <div
+                        key={q.id}
+                        className="p-3 border rounded-3 bg-white"
+                        style={{ borderColor: '#e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}
+                      >
+                        <div className="d-flex align-items-center justify-content-between mb-3">
+                          <div className="d-flex align-items-center gap-2">
+                            <span className="badge rounded-pill bg-primary px-2 py-1 text-white" style={{ fontSize: '11px', fontWeight: 600 }}>
+                              Q{qIdx + 1}
+                            </span>
+                            <span className="fw-bold text-dark" style={{ fontSize: '13.5px' }}>
+                              Question #{qIdx + 1}
+                            </span>
+                          </div>
+
+                          <div className="d-flex align-items-center gap-2">
+                            <select
+                              className="form-select form-select-sm py-1 px-3"
+                              value={q.answerType}
+                              onChange={(e) => handleUpdateQuizQuestion(q.id, 'answerType', e.target.value)}
+                              style={{ width: '170px', borderRadius: '6px', borderColor: '#cbd5e1', height: '34px', fontSize: '12.5px' }}
+                            >
+                              <option value="short">✏️ Short Answer</option>
+                              <option value="long">📝 Long Answer</option>
+                              <option value="multiple_choice">☑️ Multiple Choice</option>
+                              <option value="single_choice">🔘 Single Choice</option>
+                              <option value="true_false">⚖️ True / False</option>
+                              <option value="file_upload">📎 File Upload</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-light-danger btn-sm"
+                              title="Delete question"
+                              onClick={() => handleRemoveQuizQuestion(q.id)}
+                              style={{ height: '34px', width: '34px', borderRadius: '6px' }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Question Text */}
+                        <div className="mb-3">
+                          <input
+                            type="text"
+                            className="form-control px-3"
+                            placeholder="Type question prompt here..."
+                            value={q.questionText}
+                            onChange={(e) => handleUpdateQuizQuestion(q.id, 'questionText', e.target.value)}
+                            style={{ borderColor: '#cbd5e1', borderRadius: '6px', fontSize: '13.5px', height: '38px' }}
+                          />
+                        </div>
+
+                        {/* Choice Options for Multiple & Single Choice */}
+                        {(q.answerType === 'multiple_choice' || q.answerType === 'single_choice') && (
+                          <div className="p-3 rounded-2 border mb-3" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                            <div className="d-flex align-items-center justify-content-between mb-2">
+                              <span className="fw-bold text-uppercase text-muted" style={{ fontSize: '11px', letterSpacing: '0.05em' }}>
+                                Choices ({q.answerType === 'multiple_choice' ? 'Checkboxes' : 'Radio'}):
+                              </span>
+                              <span
+                                className="text-primary cursor-pointer fw-semibold"
+                                onClick={() => handleAddQuizOption(q.id)}
+                                style={{ fontSize: '12px', cursor: 'pointer' }}
                               >
-                                <div className="d-flex align-items-center gap-2 flex-grow-1 me-3">
-                                  <span style={{ color: '#10b981', fontWeight: 'bold', fontSize: '14px' }}>→</span>
-                                  <select
-                                    className="form-select border-0 shadow-none px-2 py-1 fs-8 text-dark bg-transparent"
-                                    value={actName}
-                                    onChange={(e) => handleUpdateActionName(out.id, idx, e.target.value)}
-                                    style={{
-                                      fontSize: '13.5px',
-                                      color: '#1f2937',
-                                      cursor: 'pointer',
-                                      fontWeight: 500,
-                                      outline: 'none',
-                                      appearance: 'none',
-                                      WebkitAppearance: 'none',
-                                      MozAppearance: 'none',
-                                      backgroundImage: 'none',
-                                      lineHeight: '1.5',
-                                    }}
-                                  >
-                                    {currentOptions.map((opt, oIdx) => (
-                                      <option
-                                        key={oIdx}
-                                        value={opt}
-                                        style={{
-                                          padding: '8px 12px',
-                                        }}
-                                      >
-                                        {opt}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                                <div className="d-flex align-items-center gap-3 fs-8 flex-shrink-0">
-                                  <span
-                                    className="text-primary fw-medium cursor-pointer"
-                                    onClick={() => handleConfigureAction(out.id, idx)}
-                                    style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
-                                  >
-                                    Configure
-                                  </span>
+                                + Add Option
+                              </span>
+                            </div>
+                            <div className="d-flex flex-column gap-2">
+                              {(q.options || []).map((opt, optIdx) => (
+                                <div key={optIdx} className="d-flex align-items-center gap-2">
+                                  <span className="text-muted" style={{ fontSize: '12px' }}>{q.answerType === 'multiple_choice' ? '☑' : '🔘'}</span>
+                                  <input
+                                    type="text"
+                                    className="form-control form-control-sm px-3 bg-white"
+                                    value={opt}
+                                    placeholder={`Option ${optIdx + 1}`}
+                                    onChange={(e) => handleUpdateQuizOption(q.id, optIdx, e.target.value)}
+                                    style={{ borderColor: '#cbd5e1', borderRadius: '6px', height: '32px', fontSize: '12.5px' }}
+                                  />
                                   <span
                                     className="text-muted cursor-pointer px-1"
-                                    onClick={() => handleRemoveAction(out.id, idx)}
-                                    style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '13px' }}
-                                    title="Delete action"
+                                    onClick={() => handleRemoveQuizOption(q.id, optIdx)}
+                                    title="Remove option"
+                                    style={{ fontSize: '14px', cursor: 'pointer' }}
                                   >
                                     ✕
                                   </span>
                                 </div>
-                              </div>
-                            );
-                          })}
-
-                          <div className="mt-1">
-                            <span
-                              className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1.5 fw-medium"
-                              onClick={() => handleAddAction(out.id)}
-                              style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
-                            >
-                              <span style={{ fontSize: '15px', fontWeight: 'bold' }}>+</span> Add action
-                            </span>
+                              ))}
+                            </div>
                           </div>
+                        )}
+
+                        {/* True / False Preview */}
+                        {q.answerType === 'true_false' && (
+                          <div className="d-flex align-items-center gap-2 mb-3 text-muted" style={{ fontSize: '12px' }}>
+                            <span className="badge bg-light text-dark border px-2 py-1">True</span>
+                            <span className="badge bg-light text-dark border px-2 py-1">False</span>
+                            <span className="text-muted ms-1" style={{ fontSize: '11.5px' }}>(Talent selects True or False)</span>
+                          </div>
+                        )}
+
+                        {/* File Upload Preview */}
+                        {q.answerType === 'file_upload' && (
+                          <div className="mb-3 p-3 border border-dashed rounded text-muted" style={{ fontSize: '12px', backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}>
+                            📎 Talent will be prompted to upload a file (document/media) as the answer.
+                          </div>
+                        )}
+
+                        {/* Question Required Toggle */}
+                        <div className="d-flex align-items-center gap-2 pt-1">
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            id={`req-${q.id}`}
+                            checked={q.required}
+                            onChange={(e) => handleUpdateQuizQuestion(q.id, 'required', e.target.checked)}
+                            style={{ cursor: 'pointer', width: '16px', height: '16px', borderRadius: '4px' }}
+                          />
+                          <label className="form-check-label text-muted cursor-pointer" htmlFor={`req-${q.id}`} style={{ fontSize: '12.5px' }}>
+                            Required response
+                          </label>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    ))}
+
+                    {quizQuestions.length === 0 && (
+                      <div className="text-center p-4 border border-dashed rounded-3 text-muted" style={{ fontSize: '12.5px', borderColor: '#cbd5e1' }}>
+                        No questions added yet. Click "+ Add Question" above to build the quiz.
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div
-                  className="p-3 rounded-3 fs-8 mb-4"
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: 'none',
-                    color: '#9ca3af',
-                    fontSize: '12px',
-                    lineHeight: '1.5',
-                    paddingLeft: 0,
-                  }}
-                >
-                  Outcomes are fixed per step type – tick the ones this stage uses and untick the rest.
-                  The actions under each are yours: pick any number from the action list. A new outcome
-                  would need a new step type, which is the only thing that needs development.
+                {/* 4) Check Box - Agent Approval Needed */}
+                <div className="mb-4">
+                  <div className="d-flex align-items-start gap-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                    <input
+                      className="form-check-input mt-1 flex-shrink-0"
+                      type="checkbox"
+                      id="requireQuizApproval"
+                      checked={requireAgentApproval}
+                      onChange={(e) => setRequireAgentApproval(e.target.checked)}
+                      style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                    />
+                    <div>
+                      <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="requireQuizApproval" style={{ fontSize: '13.5px' }}>
+                        Agent Approval Needed
+                      </label>
+                      <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                        Agent must review quiz answers; approve completes the step, reject reopens the quiz
+                      </div>
+                    </div>
+                  </div>
+
+                  {requireAgentApproval && (
+                    <div className="mt-3">
+                      <ApprovalRejectionActionConfig idPrefix="complete-quiz" {...approvalActionProps} />
+                    </div>
+                  )}
                 </div>
               </>
             )}
-          </div>
 
-          {/* SECTION 3: SHOW THIS STEP ONLY IF */}
-          <div className="mb-5">
-            <div className="d-flex align-items-center gap-2 mb-3">
-              <div
-                className="text-uppercase fw-bold fs-9"
-                style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
-              >
-                SHOW THIS STEP ONLY IF
-              </div>
-              <span className="fs-8 text-muted" style={{ color: '#9ca3af', fontSize: '12px' }}>
-                Leave empty to always show it
-              </span>
-            </div>
+            {/* 10. ASSIGN AGENT */}
+            {selectedKind === 'assign_agent' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Pick the agent who will guide the talent"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
 
-            <div
-              className=" p-3.5"
-            >
-              <div className="d-flex flex-column gap-2 mb-3">
-                {conditions.map((cond) => (
-                  <div
-                    key={cond.id}
-                    className="d-flex align-items-center gap-2 p-2 border rounded-2"
-                    style={{
-                      borderColor: '',
-                      backgroundColor: '',
-                      borderRadius: '8px',
-                    }}
-                  >
-                    <div style={{ flex: 1 }}>
-                      <input
-                        type="text"
-                        className="form-control fs-8 py-1.5 px-3"
-                        value={cond.property}
-                        onChange={(e) => updateCondition(cond.id, 'property', e.target.value)}
-                        placeholder="Property"
-                        style={{
-                          borderColor: '',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          backgroundColor: '#ffffff',
-                          height: '36px',
-                        }}
-                      />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <select
-                        className="form-select fs-8 py-1.5 px-3"
-                        value={cond.operator}
-                        onChange={(e) => updateCondition(cond.id, 'operator', e.target.value)}
-                        style={{
-                          borderColor: '',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          backgroundColor: '#ffffff',
-                          height: '36px',
-                        }}
-                      >
-                        <option value="is greater than">is greater than</option>
-                        <option value="equals">equals</option>
-                        <option value="is one of">is one of</option>
-                        <option value="contains">contains</option>
-                        <option value="is not">is not</option>
-                      </select>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <input
-                        type="text"
-                        className="form-control fs-8 py-1.5 px-3"
-                        value={cond.value}
-                        placeholder="Value"
-                        onChange={(e) => updateCondition(cond.id, 'value', e.target.value)}
-                        style={{
-                          borderColor: '',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          backgroundColor: '#ffffff',
-                          height: '36px',
-                        }}
-                      />
-                    </div>
-                    <div className="px-1 text-center">
-                      <span
-                        className="text-muted cursor-pointer fs-7 px-1"
-                        onClick={() => handleRemoveCondition(cond.id)}
-                        style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '13px' }}
-                        title="Remove condition"
-                      >
-                        ✕
-                      </span>
+                {/* 3) Check box - Assign Agent Now or Assign Later */}
+                <div className="d-flex align-items-start gap-3 mb-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="assignAgentNow"
+                    checked={assignAgentNow}
+                    onChange={(e) => setAssignAgentNow(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="assignAgentNow" style={{ fontSize: '13.5px' }}>
+                      Assign Agent Now or Assign Later
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      {assignAgentNow
+                        ? 'Select a specific agent now from the dropdown below'
+                        : 'Agent will be assigned per talent later when the stage is activated'}
                     </div>
                   </div>
-                ))}
-              </div>
+                </div>
 
-              <div>
-                <span
-                  className="fs-8 text-primary cursor-pointer d-inline-flex align-items-center gap-1.5 fw-medium"
-                  onClick={handleAddCondition}
-                  style={{ color: '#0061fe', cursor: 'pointer', fontSize: '13px' }}
-                >
-                  <span style={{ fontSize: '15px', fontWeight: 'bold' }}>+</span> Add condition
-                </span>
-              </div>
-            </div>
-          </div>
+                {assignAgentNow && (
+                  <div className="mb-4 p-3 border rounded-3 bg-white" style={{ borderColor: '#e2e8f0' }}>
+                    <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                      Select Assigned Agent
+                    </label>
+                    <select
+                      className="form-select px-3"
+                      value={assignedAgentId}
+                      onChange={(e) => setAssignedAgentId(e.target.value)}
+                      style={{ borderColor: '#cbd5e1', borderRadius: '8px', height: '38px', fontSize: '13.5px' }}
+                    >
+                      <option value="">-- Choose agent ({agentsList.length} available) --</option>
+                      {agentsList.map((ag) => (
+                        <option key={ag.id} value={ag.id}>
+                          👤 {ag.first_name} {ag.last_name} ({ag.email}) {ag.duty?.name ? `· ${ag.duty.name}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
 
-          {/* SECTION 4: HOW IT WILL APPEAR IN THE APP */}
-          <div>
-            <div
-              className="text-uppercase fw-bold mb-3 fs-9"
-              style={{ color: '#9ca3af', letterSpacing: '0.6px', fontSize: '11px' }}
-            >
-              HOW IT WILL APPEAR IN THE APP
-            </div>
+            {/* 11. MARK ATTENDANCE */}
+            {selectedKind === 'mark_attendance' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Record attendance after the session"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
 
-            <div
-              className="border rounded-3 p-4 mb-2"
-              style={{
-                backgroundColor: '#ffffff',
-                borderColor: '#e5e7eb',
-                minHeight: '70px',
-              }}
-            >
-              <div className="fw-semibold text-dark fs-7" style={{ fontSize: '14px' }}>
-                {title || selectedType.title}
-              </div>
-              <div className="text-muted fs-8 mt-1" style={{ color: '#9ca3af', fontSize: '12.5px' }}>
-                Appears in list order · opens when the step above is complete
-              </div>
-            </div>
-            <div className="text-muted fs-8 mt-2" style={{ color: '#9ca3af', fontSize: '12px' }}>
-              Adding, reordering or removing steps never needs an app release — the app builds the screen from this list every time it loads a stage.
-            </div>
+                {/* 3) Attend / Not Attend */}
+                <div className="mb-4 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <div className="fw-bold text-dark mb-1" style={{ fontSize: '14px' }}>
+                    Attend / Not Attend Outcomes
+                  </div>
+                  <div className="text-muted mb-3" style={{ fontSize: '12px', color: '#64748b' }}>
+                    This agent step provides two distinct outcomes. Configure their automated actions below:
+                  </div>
+
+                  <div className="row g-3">
+                    <div className="col-md-6">
+                      <div className="p-3 border rounded-3 bg-white" style={{ borderColor: '#bbf7d0', borderLeft: '4px solid #16a34a' }}>
+                        <div className="fw-bold text-success mb-1" style={{ fontSize: '13.5px' }}>🟢 Attended</div>
+                        <div className="text-muted" style={{ fontSize: '12px', lineHeight: '1.4' }}>
+                          Triggers completion, dates recorded, and advances workflow to the next step.
+                        </div>
+                      </div>
+                    </div>
+                    <div className="col-md-6">
+                      <div className="p-3 border rounded-3 bg-white" style={{ borderColor: '#fecaca', borderLeft: '4px solid #dc2626' }}>
+                        <div className="fw-bold text-danger mb-1" style={{ fontSize: '13.5px' }}>🔴 Not Attend / Absent</div>
+                        <div className="text-muted" style={{ fontSize: '12px', lineHeight: '1.4' }}>
+                          Notifies the agent, sends reminder email, or holds talent in this stage.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 12. AGENT APPROVAL */}
+            {selectedKind === 'agent_approval' && (
+              <>
+                {/* 2) Description */}
+                <div className="mb-4">
+                  <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control px-3"
+                    placeholder="e.g. Confirm the homework is acceptable"
+                    value={stepDescription}
+                    onChange={(e) => setStepDescription(e.target.value)}
+                    style={{ borderColor: '#cbd5e1', borderRadius: '8px', fontSize: '13.5px', height: '38px' }}
+                  />
+                </div>
+
+                {/* 3) Approve / Reject Option with Actions */}
+                <div className="mb-4">
+                  <div className="d-flex align-items-center justify-content-between mb-1">
+                    <label className="form-label text-dark mb-0" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600 }}>
+                      Approve & Reject Actions (Email & Notification)
+                    </label>
+                  </div>
+                  <div className="text-muted mb-3" style={{ fontSize: '12px', color: '#64748b' }}>
+                    Configure automated notifications and emails triggered when the agent reviews this step:
+                  </div>
+
+                  <ApprovalRejectionActionConfig idPrefix="agent-approval" {...approvalActionProps} />
+                </div>
+
+                {/* 4) Optional - Assign Agent */}
+                <div className="d-flex align-items-start gap-3 mb-3 p-3 rounded-3 border" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    id="alsoAssignAgent"
+                    checked={alsoAssignAgent}
+                    onChange={(e) => setAlsoAssignAgent(e.target.checked)}
+                    style={{ cursor: 'pointer', width: '18px', height: '18px', borderRadius: '4px' }}
+                  />
+                  <div>
+                    <label className="form-check-label fw-bold text-dark cursor-pointer mb-0" htmlFor="alsoAssignAgent" style={{ fontSize: '13.5px' }}>
+                      Optional - Assign Agent
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      Routes this approval decision directly to a named agent
+                    </div>
+                  </div>
+                </div>
+
+                {alsoAssignAgent && (
+                  <div className="mb-4 p-3 border rounded-3 bg-white" style={{ borderColor: '#e2e8f0' }}>
+                    <label className="form-label text-dark mb-1" style={{ fontSize: '13px', color: '#1e293b', fontWeight: 600, display: 'block' }}>
+                      Select Approving Agent
+                    </label>
+                    <select
+                      className="form-select px-3"
+                      value={assignedAgentId}
+                      onChange={(e) => setAssignedAgentId(e.target.value)}
+                      style={{ borderColor: '#cbd5e1', borderRadius: '8px', height: '38px', fontSize: '13.5px' }}
+                    >
+                      <option value="">-- Choose agent ({agentsList.length} available) --</option>
+                      {agentsList.map((ag) => (
+                        <option key={ag.id} value={ag.id}>
+                          👤 {ag.first_name} {ag.last_name} ({ag.email}) {ag.duty?.name ? `· ${ag.duty.name}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
-
-      <ActionConfigModal
-        open={!!configActionState}
-        action={configActionState?.action}
-        stepKind={selectedKind}
-        onClose={() => setConfigActionState(null)}
-        onSave={handleSaveConfiguredAction}
-      />
 
       <DropboxSignEmbeddedEditorModal
         open={dropboxEditorOpen}
