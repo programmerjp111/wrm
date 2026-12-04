@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Socket.IO Client — Workbench</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --dark: #0f172a;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --indigo: #4338ca;
+      --indigo-bg: #e0e7ff;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 13px; }
+
+    /* Top Header */
+    .topbar {
+      height: 50px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .logo-circle {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--primary); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 13px;
+    }
+    .app-title { font-weight: 700; font-size: 15px; color: var(--text); }
+    .ver-badge {
+      background: #f1f5f9; border: 1px solid var(--border);
+      color: var(--muted); border-radius: 5px; padding: 2px 7px;
+      font-size: 11px; font-weight: 600; font-family: var(--mono);
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600;
+      background: #f1f5f9; color: var(--muted); border: 1px solid var(--border);
+    }
+    .status-pill.connected { background: var(--green-bg); color: var(--green); border-color: #bbf7d0; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+    .status-pill.connected .dot { background: var(--green); }
+    .workbench-badge {
+      background: var(--primary); color: #fff;
+      border-radius: 6px; padding: 5px 12px;
+      font-size: 12px; font-weight: 600;
+    }
+
+    /* Main Layout */
+    .layout { display: flex; height: calc(100vh - 50px); overflow: hidden; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 265px; flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .sidebar-head {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-title-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .sidebar-title { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; }
+    .count-pill {
+      background: #f1f5f9; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+    }
+    .search-input {
+      width: 100%; padding: 6px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #f8fafc;
+      font-size: 12.5px; color: var(--text); outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); background: #fff; }
+    .sidebar-list { flex: 1; overflow-y: auto; padding: 8px; }
+    .module-label {
+      font-size: 10.5px; font-weight: 700; color: #94a3b8;
+      letter-spacing: 0.05em; padding: 8px 8px 4px; text-transform: uppercase;
+    }
+    .event-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 7px; cursor: pointer;
+      border: 1px solid transparent; margin-bottom: 2px;
+    }
+    .event-item:hover { background: #f8fafc; }
+    .event-item.active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+    }
+    .event-item-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .event-item.active .event-item-name { color: var(--primary); }
+    .event-item-sub { font-size: 11px; color: var(--muted); }
+    .tag {
+      font-size: 10px; font-weight: 700; padding: 2px 6px;
+      border-radius: 4px; letter-spacing: 0.03em; flex-shrink: 0;
+    }
+    .tag-guest { background: var(--indigo-bg); color: var(--indigo); }
+    .tag-public { background: var(--green-bg); color: var(--green); }
+    .tag-http { background: var(--amber-bg); color: var(--amber); }
+    .sidebar-foot {
+      padding: 8px 14px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between;
+      font-size: 11px; color: var(--muted); font-family: var(--mono);
+    }
+
+    /* Main Workspace */
+    .workspace { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden;
+    }
+    .card-head {
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: #fcfcfd;
+    }
+    .card-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+    .card-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+    .card-body { padding: 14px 16px; }
+
+    /* Form Controls */
+    .conn-grid { display: grid; grid-template-columns: 1fr 1.3fr auto auto; gap: 10px; align-items: end; }
+    .guest-grid { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 10px; align-items: end; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+    .field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .input, .select {
+      width: 100%; height: 34px; padding: 0 10px; border-radius: 6px;
+      border: 1px solid var(--border-strong); background: #fff;
+      font-size: 12.5px; color: var(--text); outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--primary); }
+    .btn {
+      height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid transparent;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-outline { background: #fff; border-color: var(--border-strong); color: var(--text); }
+    .btn-outline:hover { background: #f8fafc; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+    /* Emit Event Split */
+    .emit-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; }
+    .emit-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+    .emit-label { font-size: 12px; font-weight: 600; color: var(--text); }
+    .emit-sub { font-size: 11px; color: var(--muted); }
+
+    .doc-box {
+      margin-top: 10px; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; background: #fff;
+    }
+    .doc-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .doc-event-badge {
+      background: #e2e8f0; color: #334155; font-family: var(--mono);
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    }
+    .doc-event-name { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+    .doc-desc { font-size: 12.5px; color: #334155; margin: 0 0 10px; }
+    .doc-callout {
+      background: var(--primary-soft); border: 1px solid var(--primary-border);
+      border-radius: 7px; padding: 10px 12px; font-size: 12px; color: #1e3a8a;
+      line-height: 1.6;
+    }
+    .doc-callout code {
+      background: rgba(255,255,255,0.75); padding: 1px 5px; border-radius: 4px;
+      font-family: var(--mono); font-size: 11.5px; color: #1d4ed8;
+    }
+    .shortcut-hint { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+    kbd {
+      background: #f1f5f9; border: 1px solid var(--border-strong);
+      border-radius: 4px; padding: 1px 5px; font-family: var(--mono); font-size: 11px;
+    }
+
+    /* JSON Editor */
+    .editor-wrap {
+      border-radius: 8px; overflow: hidden; border: 1px solid #1e293b;
+      background: var(--dark); display: flex; flex-direction: column;
+    }
+    .json-textarea {
+      width: 100%; min-height: 220px; padding: 12px 14px;
+      background: var(--dark); color: #e2e8f0; border: 0; outline: none;
+      font-family: var(--mono); font-size: 12.5px; line-height: 1.5; resize: vertical;
+    }
+    .editor-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 12px; background: #0b1220; border-top: 1px solid #1e293b;
+      font-size: 11.5px; font-family: var(--mono);
+    }
+    .json-valid { color: #4ade80; }
+    .json-invalid { color: #f87171; }
+    .bytes-info { color: #94a3b8; }
+    .emit-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+    /* Console */
+    .console-tools { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+    .console-body {
+      background: var(--dark); color: #cbd5e1;
+      font-family: var(--mono); font-size: 12px; line-height: 1.55;
+      padding: 12px 14px; min-height: 130px; max-height: 420px; overflow-y: auto;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    }
+    .log-info { color: #38bdf8; }
+    .log-emit { color: #a78bfa; }
+    .log-recv { color: #4ade80; }
+    .log-err { color: #f87171; }
+    .log-actions { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: middle; }
+    .log-btn {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 4px; padding: 1px 7px; font-family: var(--sans);
+      font-size: 10.5px; font-weight: 600; cursor: pointer;
+    }
+    .log-btn:hover { background: #334155; color: #fff; }
+
+    /* JSON Viewer Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px; z-index: 1000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(980px, 100%); max-height: 88vh; background: #0f172a;
+      border: 1px solid #334155; border-radius: 10px; overflow: hidden;
+      display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; background: #0b1220; border-bottom: 1px solid #1e293b;
+      color: #f8fafc;
+    }
+    .modal-title { font-family: var(--mono); font-size: 13px; font-weight: 700; }
+    .modal-meta { font-family: var(--mono); font-size: 11px; color: #94a3b8; margin-left: 8px; }
+    .modal-actions { display: flex; align-items: center; gap: 8px; }
+    .modal-pre {
+      margin: 0; padding: 16px; overflow: auto; flex: 1;
+      font-family: var(--mono); font-size: 12px; line-height: 1.55;
+      color: #e2e8f0; background: #0f172a; white-space: pre;
+    }
+
+    @media (max-width: 960px) {
+      .layout { flex-direction: column; height: auto; }
+      .sidebar { width: 100%; max-height: 240px; }
+      .conn-grid, .guest-grid, .emit-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="logo-circle">S</span>
+      <span class="app-title">Socket.IO Client</span>
+      <span class="ver-badge">v4.8</span>
+      <span id="topStatus" class="status-pill"><span class="dot"></span>Disconnected</span>
+    </div>
+    <span class="workbench-badge">Workbench</span>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="sidebar-title-row">
+          <span class="sidebar-title">SOCKET EVENTS</span>
+          <span id="eventCount" class="count-pill">3 total</span>
+        </div>
+        <input id="eventSearch" class="search-input" placeholder="Search events..." />
+      </div>
+      <div id="eventList" class="sidebar-list"></div>
+      <div class="sidebar-foot">
+        <span>Engine.IO v4</span>
+        <span>polling + ws</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <!-- Connection Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Connection</span>
+          <span id="nsMeta" class="card-meta">Namespace: /public &middot; SID: --</span>
+        </div>
+        <div class="card-body">
+          <div class="conn-grid">
+            <div class="field">
+              <label for="serverUrl">Server URL</label>
+              <input id="serverUrl" class="input" />
+            </div>
+            <div class="field">
+              <label for="guestToken">Guest Token (required for /public socket)</label>
+              <input id="guestToken" class="input" placeholder="Paste guestToken or generate below" />
+            </div>
+            <span id="connStatus" class="status-pill" style="height: 34px;"><span class="dot"></span>Disconnected</span>
+            <button id="btnConnect" class="btn btn-primary">Connect</button>
+          </div>
+
+          <div class="guest-grid">
+            <div class="field">
+              <label for="appKey">X-App-Key</label>
+              <input id="appKey" class="input" value="wrm-app-key" />
+            </div>
+            <div class="field">
+              <label for="deviceId">device_id</label>
+              <input id="deviceId" class="input" value="web-device-001" />
+            </div>
+            <div class="field">
+              <label for="platform">platform</label>
+              <input id="platform" class="input" value="web" />
+            </div>
+            <div class="field">
+              <label for="deviceName">device_name</label>
+              <input id="deviceName" class="input" value="Chrome Browser" />
+            </div>
+            <button id="btnGenToken" class="btn btn-outline">Get Guest Token</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Emit Event Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Emit Event</span>
+          <span class="card-meta">Ack Timeout: 10000ms</span>
+        </div>
+        <div class="card-body">
+          <div class="emit-grid">
+            <div>
+              <div class="emit-label-row">
+                <span class="emit-label">Target Event Name</span>
+                <span class="emit-sub">Grouped by module</span>
+              </div>
+              <select id="eventSelect" class="select"></select>
+
+              <div class="doc-box">
+                <div class="doc-box-head">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span id="docKindBadge" class="doc-event-badge">EVENT</span>
+                    <span id="docEventName" class="doc-event-name"></span>
+                    <span id="docScopeBadge" class="tag tag-guest">GUEST</span>
+                  </div>
+                  <span id="docTarget" class="emit-sub"></span>
+                </div>
+                <p id="docDesc" class="doc-desc"></p>
+                <div id="docCallout" class="doc-callout"></div>
+              </div>
+
+              <div class="shortcut-hint">
+                Press <kbd>Cmd + Enter</kbd> or <kbd>Ctrl + Enter</kbd> to emit
+              </div>
+            </div>
+
+            <div>
+              <div class="emit-label-row">
+                <span class="emit-label">Payload Parameters</span>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="emit-sub">JSON (application/json)</span>
+                  <button id="btnBeautify" class="btn btn-outline btn-sm">Beautify</button>
+                </div>
+              </div>
+              <div class="editor-wrap">
+                <textarea id="payloadEditor" class="json-textarea" spellcheck="false"></textarea>
+                <div class="editor-foot">
+                  <span id="jsonStatus" class="json-valid">&#10003; Valid JSON payload</span>
+                  <span id="jsonBytes" class="bytes-info">Bytes: 2 B</span>
+                </div>
+              </div>
+              <div class="emit-actions">
+                <button id="btnEmit" class="btn btn-primary">&#9889; Emit Event</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Console Logs Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">&gt;_ Console Logs <span id="logCount" class="count-pill">1 entries</span></span>
+          <div class="console-tools">
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="autoScroll" type="checkbox" checked /> Auto-scroll
+            </label>
+            <button id="btnViewLastJson" class="btn btn-outline btn-sm" disabled>View JSON</button>
+            <button id="btnDownloadLastJson" class="btn btn-outline btn-sm" disabled>Download JSON</button>
+            <button id="btnCopyLogs" class="btn btn-outline btn-sm">Copy</button>
+            <button id="btnClearLogs" class="btn btn-outline btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="consoleLogs" class="console-body"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Full JSON Viewer Modal -->
+  <div id="jsonModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jsonModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span id="jsonModalTitle" class="modal-title">Response JSON</span>
+          <span id="jsonModalMeta" class="modal-meta"></span>
+        </div>
+        <div class="modal-actions">
+          <button id="btnModalCopy" class="btn btn-outline btn-sm">Copy JSON</button>
+          <button id="btnModalDownload" class="btn btn-primary btn-sm">Download .json</button>
+          <button id="btnModalClose" class="btn btn-outline btn-sm">Close</button>
+        </div>
+      </div>
+      <pre id="jsonModalPre" class="modal-pre"></pre>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const EVENTS = [
+      {
+        id: 'guest_token',
+        module: 'GUEST AUTH',
+        kind: 'HTTP POST',
+        scope: 'GUEST',
+        tagClass: 'tag-http',
+        name: 'POST /api/socket/guest-token',
+        shortLabel: 'guest-token (Create Guest Token)',
+        target: 'Header: X-App-Key',
+        description: 'Creates a signed guest token for connecting to the /public Socket.IO namespace.',
+        callout:
+          '<b>Required header:</b> <code>X-App-Key</code><br>' +
+          '<b>Required body:</b> <code>device_id</code>, <code>platform</code>, <code>device_name</code><br>' +
+          '<b>Response:</b> <code>token</code>, <code>token_type: "Bearer"</code>, <code>expires_in</code> (86400s), and <code>guest</code> metadata.<br>' +
+          'Clicking <b>Emit Event</b> runs this HTTP request and populates your Guest Token.',
+        defaultPayload: {
+          device_id: 'web-device-001',
+          platform: 'web',
+          device_name: 'Chrome Browser'
+        }
+      },
+      {
+        id: 'ping',
+        module: 'PUBLIC SOCKET',
+        kind: 'EVENT',
+        scope: 'GUEST',
+        tagClass: 'tag-guest',
+        name: 'ping',
+        shortLabel: 'ping (Health Check)',
+        target: 'Namespace: /public',
+        description: 'Checks live connectivity on the /public namespace authenticated with your guest token.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/public</code> with <code>auth: { token }</code>, <code>Authorization: Bearer &lt;token&gt;</code>, or <code>?token=&lt;token&gt;</code>.<br>' +
+          '<b>Server behavior:</b> Responds via ack callback (or <code>pong</code> event) with <code>{ ok: true, timestamp, device_id }</code>.',
+        defaultPayload: {}
+      },
+      {
+        id: 'guest_connected',
+        module: 'PUBLIC SOCKET',
+        kind: 'LISTEN',
+        scope: 'PUBLIC',
+        tagClass: 'tag-public',
+        name: 'guest:connected',
+        shortLabel: 'guest:connected (Welcome Event)',
+        target: 'Server -> Client (/public)',
+        description: 'Emitted automatically by the server immediately after a guest token is verified on /public.',
+        callout:
+          '<b>Direction:</b> Server &rarr; Client on connection.<br>' +
+          '<b>Payload:</b> <code>{ socket_id, device_id, platform, device_name }</code>.<br>' +
+          '<b>Room joined:</b> <code>guest:&lt;device_id&gt;</code>.',
+        defaultPayload: {}
+      },
+      {
+        id: 'workflow_list',
+        module: 'WORKFLOW',
+        kind: 'EVENT',
+        scope: 'GUEST',
+        tagClass: 'tag-guest',
+        name: 'workflow:list',
+        shortLabel: 'workflow:list (Full Workflow Tree)',
+        target: 'Namespace: /public',
+        description: 'Returns the full hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps -> details & resources) for Flutter dynamic rendering.',
+        callout:
+          '<b>Optional params:</b> <code>workflow_id</code> (number), <code>status</code> (defaults to <code>"published"</code>).<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, data: [{ id, name, description, status, phases: [{ stages: [{ rules, options: [{ id, name, groups: [{ name, steps }], resources }] }] }] }] }</code>.',
+        defaultPayload: {
+          status: 'published'
+        }
+      },
+      {
+        id: 'workflow_detail',
+        module: 'WORKFLOW',
+        kind: 'EVENT',
+        scope: 'GUEST',
+        tagClass: 'tag-guest',
+        name: 'workflow:detail',
+        shortLabel: 'workflow:detail (Single Workflow Tree)',
+        target: 'Namespace: /public',
+        description: 'Returns a single workflow with its complete phases, stages, options, steps, and step details.',
+        callout:
+          '<b>Required param:</b> <code>workflow_id</code> (number).<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code> with <code>{ ok, workflow }</code>.',
+        defaultPayload: {
+          workflow_id: 1
+        }
+      }
+    ];
+
+    let activeEventId = EVENTS[0].id;
+    let socket = null;
+    let logEntries = 0;
+    let lastJsonEntry = null;
+    let activeModalEntry = null;
+
+    const serverUrlEl = document.getElementById('serverUrl');
+    const guestTokenEl = document.getElementById('guestToken');
+    const eventSearchEl = document.getElementById('eventSearch');
+    const eventListEl = document.getElementById('eventList');
+    const eventSelectEl = document.getElementById('eventSelect');
+    const payloadEditorEl = document.getElementById('payloadEditor');
+    const jsonStatusEl = document.getElementById('jsonStatus');
+    const jsonBytesEl = document.getElementById('jsonBytes');
+    const consoleEl = document.getElementById('consoleLogs');
+    const logCountEl = document.getElementById('logCount');
+    const btnViewLastJsonEl = document.getElementById('btnViewLastJson');
+    const btnDownloadLastJsonEl = document.getElementById('btnDownloadLastJson');
+    const jsonModalEl = document.getElementById('jsonModal');
+    const jsonModalTitleEl = document.getElementById('jsonModalTitle');
+    const jsonModalMetaEl = document.getElementById('jsonModalMeta');
+    const jsonModalPreEl = document.getElementById('jsonModalPre');
+
+    serverUrlEl.value = window.location.origin;
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function downloadJson(data, label = 'socket-response') {
+      const pretty = JSON.stringify(data, null, 2);
+      const blob = new Blob([pretty], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const safeName = String(label).replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'socket-response';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function openJsonModal(entry) {
+      if (!entry) return;
+      activeModalEntry = entry;
+      const pretty = JSON.stringify(entry.data, null, 2);
+      const byteSize = new Blob([pretty]).size;
+      jsonModalTitleEl.textContent = entry.label || 'Response JSON';
+      jsonModalMetaEl.textContent = `${formatBytes(byteSize)} · ${pretty.split('\n').length} lines`;
+      jsonModalPreEl.textContent = pretty;
+      jsonModalEl.classList.add('open');
+    }
+
+    function closeJsonModal() {
+      jsonModalEl.classList.remove('open');
+      activeModalEntry = null;
+    }
+
+    function addLog(level, msg, rawData = undefined, label = '') {
+      const time = new Date().toTimeString().slice(0, 8);
+      const cls = level === 'ERR' ? 'log-err' : level === 'RECV' ? 'log-recv' : level === 'EMIT' ? 'log-emit' : 'log-info';
+      const line = document.createElement('div');
+      line.innerHTML = `[${time}] &middot; <span class="${cls}">${level}</span> ${escapeHtml(msg)}`;
+
+      if (rawData !== undefined) {
+        const entry = { label: label || 'socket-response', data: rawData };
+        lastJsonEntry = entry;
+        btnViewLastJsonEl.disabled = false;
+        btnDownloadLastJsonEl.disabled = false;
+
+        const actions = document.createElement('span');
+        actions.className = 'log-actions';
+
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'log-btn';
+        viewBtn.textContent = 'View';
+        viewBtn.addEventListener('click', () => openJsonModal(entry));
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'log-btn';
+        dlBtn.textContent = 'Download';
+        dlBtn.addEventListener('click', () => downloadJson(entry.data, entry.label));
+
+        actions.appendChild(viewBtn);
+        actions.appendChild(dlBtn);
+        line.appendChild(actions);
+      }
+
+      consoleEl.appendChild(line);
+      logEntries++;
+      logCountEl.textContent = `${logEntries} entries`;
+      if (document.getElementById('autoScroll').checked) {
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function setConnectedState(connected, sid) {
+      const top = document.getElementById('topStatus');
+      const conn = document.getElementById('connStatus');
+      const btn = document.getElementById('btnConnect');
+      const nsMeta = document.getElementById('nsMeta');
+      [top, conn].forEach((el) => {
+        el.classList.toggle('connected', connected);
+        el.innerHTML = `<span class="dot"></span>${connected ? 'Connected' : 'Disconnected'}`;
+      });
+      btn.textContent = connected ? 'Disconnect' : 'Connect';
+      btn.className = connected ? 'btn btn-danger' : 'btn btn-primary';
+      nsMeta.textContent = `Namespace: /public \u00B7 SID: ${sid || '--'}`;
+    }
+
+    function renderSidebar() {
+      const q = eventSearchEl.value.trim().toLowerCase();
+      const filtered = EVENTS.filter((ev) => !q || ev.name.toLowerCase().includes(q) || ev.shortLabel.toLowerCase().includes(q));
+      document.getElementById('eventCount').textContent = `${EVENTS.length} total`;
+
+      const groups = {};
+      filtered.forEach((ev) => {
+        (groups[ev.module] = groups[ev.module] || []).push(ev);
+      });
+
+      eventListEl.innerHTML = '';
+      Object.entries(groups).forEach(([mod, items]) => {
+        const lbl = document.createElement('div');
+        lbl.className = 'module-label';
+        lbl.textContent = mod;
+        eventListEl.appendChild(lbl);
+
+        items.forEach((ev) => {
+          const item = document.createElement('div');
+          item.className = 'event-item' + (ev.id === activeEventId ? ' active' : '');
+          item.innerHTML = `
+            <div>
+              <div class="event-item-name">${escapeHtml(ev.name)}</div>
+              <div class="event-item-sub">${escapeHtml(ev.shortLabel)}</div>
+            </div>
+            <span class="tag ${ev.tagClass}">${ev.scope}</span>
+          `;
+          item.addEventListener('click', () => selectEvent(ev.id));
+          eventListEl.appendChild(item);
+        });
+      });
+    }
+
+    function renderSelect() {
+      eventSelectEl.innerHTML = '';
+      const groups = {};
+      EVENTS.forEach((ev) => (groups[ev.module] = groups[ev.module] || []).push(ev));
+      Object.entries(groups).forEach(([mod, items]) => {
+        const og = document.createElement('optgroup');
+        og.label = mod;
+        items.forEach((ev) => {
+          const opt = document.createElement('option');
+          opt.value = ev.id;
+          opt.textContent = `[${ev.scope}] ${ev.shortLabel}`;
+          og.appendChild(opt);
+        });
+        eventSelectEl.appendChild(og);
+      });
+      eventSelectEl.value = activeEventId;
+    }
+
+    function selectEvent(id) {
+      activeEventId = id;
+      const ev = EVENTS.find((e) => e.id === id) || EVENTS[0];
+      document.getElementById('docKindBadge').textContent = ev.kind;
+      document.getElementById('docEventName').textContent = ev.name;
+      const sb = document.getElementById('docScopeBadge');
+      sb.textContent = ev.scope;
+      sb.className = `tag ${ev.tagClass}`;
+      document.getElementById('docTarget').textContent = ev.target;
+      document.getElementById('docDesc').textContent = ev.description;
+      document.getElementById('docCallout').innerHTML = ev.callout;
+      payloadEditorEl.value = JSON.stringify(ev.defaultPayload, null, 2);
+      validateJson();
+      eventSelectEl.value = id;
+      renderSidebar();
+    }
+
+    function validateJson() {
+      const raw = payloadEditorEl.value;
+      jsonBytesEl.textContent = `Bytes: ${new Blob([raw]).size} B`;
+      try {
+        const parsed = JSON.parse(raw || '{}');
+        jsonStatusEl.textContent = '\u2713 Valid JSON payload';
+        jsonStatusEl.className = 'json-valid';
+        return parsed;
+      } catch (err) {
+        jsonStatusEl.textContent = `\u2717 Invalid JSON: ${err.message}`;
+        jsonStatusEl.className = 'json-invalid';
+        return null;
+      }
+    }
+
+    async function requestGuestToken(bodyOverride) {
+      const body = bodyOverride || {
+        device_id: document.getElementById('deviceId').value.trim(),
+        platform: document.getElementById('platform').value.trim(),
+        device_name: document.getElementById('deviceName').value.trim(),
+      };
+      const overrideKey = body['X-App-Key'] || body['x-app-key'];
+      const appKeyValue = overrideKey ? String(overrideKey).trim() : document.getElementById('appKey').value.trim();
+      if (overrideKey) {
+        document.getElementById('appKey').value = appKeyValue;
+      }
+      const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/socket/guest-token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-App-Key': appKeyValue,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addLog('ERR', `POST /api/socket/guest-token (${res.status}): ${JSON.stringify(data)}`);
+        return null;
+      }
+      guestTokenEl.value = data.token;
+      addLog('RECV', `POST /api/socket/guest-token -> ${JSON.stringify(data)}`, data, 'guest-token');
+      return data;
+    }
+
+    async function emitCurrent() {
+      const ev = EVENTS.find((e) => e.id === activeEventId);
+      const payload = validateJson();
+      if (payload === null) {
+        addLog('ERR', 'Fix JSON syntax before emitting.');
+        return;
+      }
+      if (ev.id === 'guest_token') {
+        addLog('EMIT', `POST /api/socket/guest-token ${JSON.stringify(payload)}`);
+        await requestGuestToken(payload);
+        return;
+      }
+      if (!socket || !socket.connected) {
+        addLog('ERR', 'Not connected to /public. Generate a guest token and click Connect first.');
+        return;
+      }
+      addLog('EMIT', `${ev.name} ${JSON.stringify(payload)}`);
+      socket.timeout(10000).emit(ev.name, payload, (err, res) => {
+        if (err) {
+          addLog('ERR', `Ack timeout for ${ev.name} (ensure backend server was restarted to load latest socket handlers)`);
+          return;
+        }
+        addLog('RECV', `${ev.name} ack -> ${JSON.stringify(res)}`, res, ev.name);
+      });
+    }
+
+    document.getElementById('btnGenToken').addEventListener('click', () => requestGuestToken());
+
+    document.getElementById('btnConnect').addEventListener('click', () => {
+      if (socket && socket.connected) {
+        socket.disconnect();
+        return;
+      }
+      if (socket) {
+        socket.removeAllListeners();
+        socket.disconnect();
+      }
+      const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+      const token = guestTokenEl.value.trim();
+      addLog('INFO', `Connecting to ${base}/public ...`);
+      socket = io(`${base}/public`, {
+        auth: { token },
+        transports: ['polling', 'websocket'],
+      });
+      socket.on('connect', () => {
+        setConnectedState(true, socket.id);
+        addLog('INFO', `Connected to /public (SID: ${socket.id})`);
+      });
+      socket.on('guest:connected', (data) => {
+        addLog('RECV', `guest:connected -> ${JSON.stringify(data)}`, data, 'guest-connected');
+      });
+      socket.on('pong', (data) => {
+        addLog('RECV', `pong -> ${JSON.stringify(data)}`, data, 'pong');
+      });
+      socket.on('workflow:list:response', (data) => {
+        addLog('RECV', `workflow:list:response -> ${JSON.stringify(data)}`, data, 'workflow-list');
+      });
+      socket.on('workflow:detail:response', (data) => {
+        addLog('RECV', `workflow:detail:response -> ${JSON.stringify(data)}`, data, 'workflow-detail');
+      });
+      socket.on('workflow:error', (data) => {
+        addLog('ERR', `workflow:error -> ${JSON.stringify(data)}`, data, 'workflow-error');
+      });
+      socket.on('connect_error', (err) => {
+        setConnectedState(false, null);
+        addLog('ERR', `connect_error -> ${err.message}`);
+      });
+      socket.on('disconnect', (reason) => {
+        setConnectedState(false, null);
+        addLog('INFO', `Disconnected (${reason})`);
+      });
+    });
+
+    document.getElementById('btnBeautify').addEventListener('click', () => {
+      const parsed = validateJson();
+      if (parsed !== null) {
+        payloadEditorEl.value = JSON.stringify(parsed, null, 2);
+        validateJson();
+      }
+    });
+
+    document.getElementById('btnEmit').addEventListener('click', emitCurrent);
+    payloadEditorEl.addEventListener('input', validateJson);
+    payloadEditorEl.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        emitCurrent();
+      }
+    });
+    eventSearchEl.addEventListener('input', renderSidebar);
+    eventSelectEl.addEventListener('change', (e) => selectEvent(e.target.value));
+    document.getElementById('btnCopyLogs').addEventListener('click', () => {
+      navigator.clipboard?.writeText(consoleEl.innerText);
+      addLog('INFO', 'Console logs copied to clipboard.');
+    });
+    document.getElementById('btnClearLogs').addEventListener('click', () => {
+      consoleEl.innerHTML = '';
+      logEntries = 0;
+      lastJsonEntry = null;
+      btnViewLastJsonEl.disabled = true;
+      btnDownloadLastJsonEl.disabled = true;
+      logCountEl.textContent = '0 entries';
+    });
+    btnViewLastJsonEl.addEventListener('click', () => openJsonModal(lastJsonEntry));
+    btnDownloadLastJsonEl.addEventListener('click', () => {
+      if (lastJsonEntry) downloadJson(lastJsonEntry.data, lastJsonEntry.label);
+    });
+    document.getElementById('btnModalClose').addEventListener('click', closeJsonModal);
+    document.getElementById('btnModalCopy').addEventListener('click', () => {
+      if (!activeModalEntry) return;
+      navigator.clipboard?.writeText(JSON.stringify(activeModalEntry.data, null, 2));
+      addLog('INFO', 'Formatted JSON copied to clipboard.');
+    });
+    document.getElementById('btnModalDownload').addEventListener('click', () => {
+      if (activeModalEntry) downloadJson(activeModalEntry.data, activeModalEntry.label);
+    });
+    jsonModalEl.addEventListener('click', (e) => {
+      if (e.target === jsonModalEl) closeJsonModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && jsonModalEl.classList.contains('open')) {
+        closeJsonModal();
+      }
+    });
+
+    renderSelect();
+    selectEvent(EVENTS[0].id);
+    addLog('INFO', 'Workbench ready (Disconnected). Generate a Guest Token and click Connect.');
+  </script>
+</body>
+</html>

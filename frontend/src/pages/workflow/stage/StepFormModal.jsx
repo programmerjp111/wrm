@@ -435,12 +435,6 @@ export const ACTION_OPTIONS_PER_KIND = {
   ],
 };
 
-const DEFAULT_ACCESS_FIELDS = [
-  { id: 'f-1', name: 'Portal URL', type: 'url', value: 'https://portfoliopad.com' },
-  { id: 'f-2', name: 'Username', type: 'text', value: '' },
-  { id: 'f-3', name: 'Temporary Password', type: 'password', value: '' },
-];
-
 const DEFAULT_QUIZ_QUESTIONS = [
   {
     id: 'q-1',
@@ -907,7 +901,7 @@ export default function StepFormModal({
   const [confirmationButtonText, setConfirmationButtonText] = useState('I have completed this');
 
   // Provide access fields
-  const [accessFields, setAccessFields] = useState(DEFAULT_ACCESS_FIELDS);
+  const [accessFields, setAccessFields] = useState([]);
   const [assignValuesNow, setAssignValuesNow] = useState(false);
 
   // Calendly & Vimeo
@@ -1029,12 +1023,12 @@ export default function StepFormModal({
         );
 
         // Provide Access
-        if (Array.isArray(initial.accessFields) && initial.accessFields.length > 0) {
+        if (Array.isArray(initial.accessFields)) {
           setAccessFields(initial.accessFields);
-        } else if (Array.isArray(s.accessFields) && s.accessFields.length > 0) {
+        } else if (Array.isArray(s.accessFields)) {
           setAccessFields(s.accessFields);
         } else {
-          setAccessFields(DEFAULT_ACCESS_FIELDS);
+          setAccessFields([]);
         }
         setAssignValuesNow(initial.assignValuesNow ?? s.assignValuesNow ?? false);
 
@@ -1104,7 +1098,7 @@ export default function StepFormModal({
         setHtmlContent('');
         setStepDescription('');
         setConfirmationButtonText('I have completed this');
-        setAccessFields(DEFAULT_ACCESS_FIELDS);
+        setAccessFields([]);
         setAssignValuesNow(false);
         setAddLinkNow(true);
         setAllowCannotAttend(false);

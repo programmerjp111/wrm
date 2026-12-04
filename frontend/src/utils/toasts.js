@@ -19,6 +19,7 @@ export const toasts = {
   photographer: { saved: (e) => saved('Photographer', e), deleted: () => deleted('Photographer'), error },
   package: { saved: (e) => saved('Package', e), deleted: () => deleted('Package'), error },
   agent: { saved: (e) => saved('Agent', e), deleted: () => deleted('Agent'), error },
+  talent: { saved: (e, name) => saved('Talent', e, name), deleted: (name) => deleted('Talent', name), error },
   workflow: { saved: (e) => saved('Workflow', e), deleted: () => deleted('Workflow'), error },
   phase: { saved: (e) => saved('Phase', e), deleted: () => deleted('Phase'), error },
   stage: { saved: (e) => saved('Stage', e), deleted: () => deleted('Stage'), error },

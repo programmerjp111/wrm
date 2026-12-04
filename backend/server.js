@@ -1,8 +1,10 @@
 require('dotenv').config();
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const sequelize = require('./config/database');
 const path = require('path');
+const { initSockets } = require('./sockets');
 
 const app = express();
 app.use(cors({
@@ -32,12 +34,23 @@ app.use('/api/profile', require('./routes/profile'));
 app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/messages', require('./routes/messages'));
+app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/talents', require('./routes/talents'));
+app.use('/api/socket', require('./routes/socket'));
+app.get('/socket-docs', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'socket-docs.html'));
+});
 
 const PORT = process.env.PORT || 5000;
 
 // Bind to 0.0.0.0 immediately so Render port detection and health checks succeed
-const server = app.listen(PORT, '0.0.0.0', () => {
+const server = http.createServer(app);
+initSockets(server);
+
+server.listen(PORT, '0.0.0.0', () => {
+  const host = process.env.HOST && process.env.HOST !== '0.0.0.0' ? process.env.HOST : 'localhost';
   console.log(`Server running on port ${PORT}`);
+  console.log(`Socket Docs: http://${host}:${PORT}/socket-docs (also /api/socket/docs)`);
 });
 
 server.on('error', (err) => {
