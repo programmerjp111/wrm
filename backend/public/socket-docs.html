@@ -122,6 +122,7 @@
     }
     .tag-guest { background: var(--indigo-bg); color: var(--indigo); }
     .tag-public { background: var(--green-bg); color: var(--green); }
+    .tag-private { background: var(--red-bg); color: var(--red); }
     .tag-http { background: var(--amber-bg); color: var(--amber); }
     .sidebar-foot {
       padding: 8px 14px; border-top: 1px solid var(--border);
@@ -145,7 +146,7 @@
     .card-body { padding: 14px 16px; }
 
     /* Form Controls */
-    .conn-grid { display: grid; grid-template-columns: 1fr 1.3fr auto auto; gap: 10px; align-items: end; }
+    .conn-grid { display: grid; grid-template-columns: 1fr 0.65fr 1.3fr auto auto; gap: 10px; align-items: end; }
     .guest-grid { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 10px; align-items: end; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
     .field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
     .input, .select {
@@ -194,6 +195,15 @@
       background: rgba(255,255,255,0.75); padding: 1px 5px; border-radius: 4px;
       font-family: var(--mono); font-size: 11.5px; color: #1d4ed8;
     }
+    .fields-wrap { margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .fields-head { background: #f8fafc; padding: 6px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
+    .fields-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .fields-table th { text-align: left; padding: 6px 8px; background: #fcfcfd; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    .fields-table td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
+    .fields-table tr:last-child td { border-bottom: none; }
+    .fields-table code { font-family: var(--mono); font-size: 11px; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; color: #0f172a; }
+    .req-yes { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; background: var(--red-bg); color: var(--red); }
+    .req-no { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; background: #f1f5f9; color: var(--muted); }
     .shortcut-hint { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
     kbd {
       background: #f1f5f9; border: 1px solid var(--border-strong);
@@ -314,8 +324,15 @@
               <input id="serverUrl" class="input" />
             </div>
             <div class="field">
-              <label for="guestToken">Guest Token (required for /public socket)</label>
-              <input id="guestToken" class="input" placeholder="Paste guestToken or generate below" />
+              <label for="namespaceSelect">Namespace</label>
+              <select id="namespaceSelect" class="select">
+                <option value="/public">/public (Guest)</option>
+                <option value="/talent">/talent (Talent App)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="guestToken">Token (Guest Token or Talent access_token)</label>
+              <input id="guestToken" class="input" placeholder="Paste token or generate/login below" />
             </div>
             <span id="connStatus" class="status-pill" style="height: 34px;"><span class="dot"></span>Disconnected</span>
             <button id="btnConnect" class="btn btn-primary">Connect</button>
@@ -369,6 +386,7 @@
                 </div>
                 <p id="docDesc" class="doc-desc"></p>
                 <div id="docCallout" class="doc-callout"></div>
+                <div id="docFields"></div>
               </div>
 
               <div class="shortcut-hint">
@@ -451,9 +469,13 @@
         description: 'Creates a signed guest token for connecting to the /public Socket.IO namespace.',
         callout:
           '<b>Required header:</b> <code>X-App-Key</code><br>' +
-          '<b>Required body:</b> <code>device_id</code>, <code>platform</code>, <code>device_name</code><br>' +
-          '<b>Response:</b> <code>token</code>, <code>token_type: "Bearer"</code>, <code>expires_in</code> (86400s), and <code>guest</code> metadata.<br>' +
-          'Clicking <b>Emit Event</b> runs this HTTP request and populates your Guest Token.',
+          '<b>Response:</b> <code>token</code>, <code>token_type: "Bearer"</code>, <code>expires_in</code> (86400s), and <code>guest</code> metadata.',
+        fields: [
+          { name: 'X-App-Key (Header)', type: 'string', required: true, values: 'Server APP_KEY / configured app key', note: 'Required in request header' },
+          { name: 'device_id', type: 'string', required: true, values: 'e.g. "web-device-001"', note: 'Unique device identifier' },
+          { name: 'platform', type: 'string', required: true, values: '"ios" | "android" | "web"', note: 'Client platform' },
+          { name: 'device_name', type: 'string', required: true, values: 'e.g. "Chrome Browser"', note: 'Human-readable device name' }
+        ],
         defaultPayload: {
           device_id: 'web-device-001',
           platform: 'web',
@@ -468,11 +490,10 @@
         tagClass: 'tag-guest',
         name: 'ping',
         shortLabel: 'ping (Health Check)',
-        target: 'Namespace: /public',
-        description: 'Checks live connectivity on the /public namespace authenticated with your guest token.',
-        callout:
-          '<b>Auth required:</b> Connect to <code>/public</code> with <code>auth: { token }</code>, <code>Authorization: Bearer &lt;token&gt;</code>, or <code>?token=&lt;token&gt;</code>.<br>' +
-          '<b>Server behavior:</b> Responds via ack callback (or <code>pong</code> event) with <code>{ ok: true, timestamp, device_id }</code>.',
+        target: 'Namespace: /public (or /talent)',
+        description: 'Checks live connectivity on the connected namespace.',
+        callout: '<b>Server behavior:</b> Responds via ack callback (or <code>pong</code> event) with <code>{ ok: true, timestamp }</code>.',
+        fields: [],
         defaultPayload: {}
       },
       {
@@ -485,44 +506,284 @@
         shortLabel: 'guest:connected (Welcome Event)',
         target: 'Server -> Client (/public)',
         description: 'Emitted automatically by the server immediately after a guest token is verified on /public.',
-        callout:
-          '<b>Direction:</b> Server &rarr; Client on connection.<br>' +
-          '<b>Payload:</b> <code>{ socket_id, device_id, platform, device_name }</code>.<br>' +
-          '<b>Room joined:</b> <code>guest:&lt;device_id&gt;</code>.',
+        callout: '<b>Room joined:</b> <code>guest:&lt;device_id&gt;</code>.',
+        fields: [
+          { name: 'socket_id', type: 'string', required: false, values: 'Socket.IO connection ID', note: 'Returned in server payload' },
+          { name: 'device_id', type: 'string', required: false, values: 'Guest device ID', note: 'Returned in server payload' },
+          { name: 'platform', type: 'string', required: false, values: '"ios" | "android" | "web"', note: 'Returned in server payload' },
+          { name: 'device_name', type: 'string', required: false, values: 'Device name', note: 'Returned in server payload' }
+        ],
         defaultPayload: {}
       },
       {
         id: 'workflow_list',
-        module: 'WORKFLOW',
+        module: 'TALENT WORKFLOW',
         kind: 'EVENT',
-        scope: 'GUEST',
-        tagClass: 'tag-guest',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
         name: 'workflow:list',
-        shortLabel: 'workflow:list (Full Workflow Tree)',
-        target: 'Namespace: /public',
-        description: 'Returns the full hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps -> details & resources) for Flutter dynamic rendering.',
-        callout:
-          '<b>Optional params:</b> <code>workflow_id</code> (number), <code>status</code> (defaults to <code>"published"</code>).<br>' +
-          '<b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, data: [{ id, name, description, status, phases: [{ stages: [{ rules, options: [{ id, name, groups: [{ name, steps }], resources }] }] }] }] }</code>.',
+        shortLabel: 'workflow:list (Private Talent Workflow Tree)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning the hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps) with the logged-in talent task summaries.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, data }</code>.',
+        fields: [
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' }
+        ],
         defaultPayload: {
           status: 'published'
         }
       },
       {
         id: 'workflow_detail',
-        module: 'WORKFLOW',
+        module: 'TALENT WORKFLOW',
         kind: 'EVENT',
-        scope: 'GUEST',
-        tagClass: 'tag-guest',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
         name: 'workflow:detail',
-        shortLabel: 'workflow:detail (Single Workflow Tree)',
-        target: 'Namespace: /public',
-        description: 'Returns a single workflow with its complete phases, stages, options, steps, and step details.',
-        callout:
-          '<b>Required param:</b> <code>workflow_id</code> (number).<br>' +
-          '<b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code> with <code>{ ok, workflow }</code>.',
+        shortLabel: 'workflow:detail (Private Single Workflow Tree)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning a single published workflow with its complete phases, stages, options, steps, and step details.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code>.',
+        fields: [
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Required if talent has no assigned workflow_id' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_register',
+        module: 'TALENT AUTH',
+        kind: 'HTTP POST',
+        scope: 'HTTP',
+        tagClass: 'tag-http',
+        name: 'POST /api/auth/talent/register',
+        shortLabel: 'talent/register (Register & Store Device)',
+        target: 'Stores in tbl_talents + tbl_devices',
+        description: 'Registers a new talent or activates an agency-invited talent profile, and stores device info, fcm_token, and access_token in tbl_devices.',
+        callout: 'Auto-populates <code>access_token</code> and switches Namespace to <code>/talent</code>.',
+        fields: [
+          { name: 'email', type: 'string (email)', required: true, values: 'e.g. "ava@example.com"', note: 'Unique talent email' },
+          { name: 'password', type: 'string', required: true, values: 'Min 6+ chars (hashed with bcrypt)', note: 'Talent login password' },
+          { name: 'full_name', type: 'string', required: true, values: 'e.g. "Ava Sinclair"', note: 'Required for new accounts (optional if activating invited email)' },
+          { name: 'phone', type: 'string', required: false, values: 'e.g. "(303) 555-0148"', note: 'Contact phone' },
+          { name: 'dob', type: 'string (YYYY-MM-DD)', required: false, values: 'e.g. "2006-08-14"', note: 'Date of birth' },
+          { name: 'device_id', type: 'string', required: false, values: 'e.g. "ios-device-001"', note: 'Unique device ID (used to upsert in tbl_devices)' },
+          { name: 'device_name', type: 'string', required: false, values: 'e.g. "iPhone 15 Pro"', note: 'Device model/name' },
+          { name: 'platform', type: 'enum', required: false, values: '"ios" | "android" | "web" | "other" (default: "web")', note: 'Client platform' },
+          { name: 'os_version', type: 'string', required: false, values: 'e.g. "18.1"', note: 'OS version' },
+          { name: 'app_version', type: 'string', required: false, values: 'e.g. "1.0.0"', note: 'Mobile app version' },
+          { name: 'fcm_token', type: 'string', required: false, values: 'Firebase Cloud Messaging token', note: 'For push notifications' }
+        ],
         defaultPayload: {
-          workflow_id: 1
+          full_name: 'Ava Sinclair',
+          email: 'ava.sinclair@example.com',
+          password: 'Password123!',
+          device_id: 'ios-device-001',
+          device_name: 'iPhone 15 Pro',
+          platform: 'ios',
+          os_version: '18.1',
+          app_version: '1.0.0',
+          fcm_token: 'sample-fcm-token'
+        }
+      },
+      {
+        id: 'talent_login',
+        module: 'TALENT AUTH',
+        kind: 'HTTP POST',
+        scope: 'HTTP',
+        tagClass: 'tag-http',
+        name: 'POST /api/auth/talent/login',
+        shortLabel: 'talent/login (Login & Store Device)',
+        target: 'Stores in tbl_devices',
+        description: 'Authenticates a talent against tbl_talents, issues an access_token, and upserts device info + fcm_token in tbl_devices.',
+        callout: 'Auto-populates <code>access_token</code> and switches Namespace to <code>/talent</code>.',
+        fields: [
+          { name: 'email', type: 'string (email)', required: true, values: 'e.g. "ava@example.com"', note: 'Registered talent email' },
+          { name: 'password', type: 'string', required: true, values: 'Plaintext password', note: 'Verified against bcrypt hash' },
+          { name: 'device_id', type: 'string', required: false, values: 'e.g. "ios-device-001"', note: 'Upserts existing device row if provided' },
+          { name: 'device_name', type: 'string', required: false, values: 'e.g. "iPhone 15 Pro"', note: 'Device model/name' },
+          { name: 'platform', type: 'enum', required: false, values: '"ios" | "android" | "web" | "other" (default: "web")', note: 'Client platform' },
+          { name: 'os_version', type: 'string', required: false, values: 'e.g. "18.1"', note: 'OS version' },
+          { name: 'app_version', type: 'string', required: false, values: 'e.g. "1.0.0"', note: 'Mobile app version' },
+          { name: 'fcm_token', type: 'string', required: false, values: 'Firebase Cloud Messaging token', note: 'Stored in tbl_devices.fcm_token' }
+        ],
+        defaultPayload: {
+          email: 'developer1110@yopmail.com',
+          password: 'developer@123',
+          device_id: 'ios-device-001',
+          device_name: 'iPhone 15 Pro',
+          platform: 'ios',
+          fcm_token: ''
+        }
+      },
+      {
+        id: 'talent_session_connected',
+        module: 'TALENT SOCKET',
+        kind: 'LISTEN',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'session:connected',
+        shortLabel: 'session:connected (Welcome Event)',
+        target: 'Server -> Client (/talent)',
+        description: 'Emitted automatically on /talent after talent access_token is verified in tbl_devices. Joins room talent:<id>.',
+        callout: '<b>Auth required:</b> Connect with <code>auth: { token: access_token }</code>.',
+        fields: [
+          { name: 'socket_id', type: 'string', required: false, values: 'Socket.IO connection ID', note: 'Returned in server payload' },
+          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 2', note: 'Authenticated talent ID' },
+          { name: 'talent_name', type: 'string', required: false, values: 'e.g. "Ava Sinclair"', note: 'Talent full name' },
+          { name: 'device_id', type: 'string|null', required: false, values: 'e.g. "ios-device-001"', note: 'Device ID from tbl_devices' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_device_fcm',
+        module: 'TALENT SOCKET',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'device:update-fcm',
+        shortLabel: 'device:update-fcm (Refresh FCM Token)',
+        target: 'Namespace: /talent',
+        description: 'Updates fcm_token in tbl_devices for the active connected device session.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true }</code>.',
+        fields: [
+          { name: 'fcm_token', type: 'string', required: true, values: 'New Firebase Cloud Messaging token', note: 'Updates tbl_devices.fcm_token' }
+        ],
+        defaultPayload: {
+          fcm_token: 'updated-fcm-token-123'
+        }
+      },
+      {
+        id: 'talent_journey_get',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:journey:get',
+        shortLabel: 'talent:journey:get (Phase/Stage Journey)',
+        target: 'Namespace: /talent',
+        description: 'Returns the logged-in talent journey stages and live progress from tbl_talent_records.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true, journey: [...], progress: {...} }</code>.',
+        fields: [],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_actions_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:actions:list',
+        shortLabel: 'talent:actions:list (Workflow Actions)',
+        target: 'Namespace: /talent',
+        description: 'Lists workflow_action and task records from tbl_talent_records for the logged-in talent.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true, actions: [...] }</code>.',
+        fields: [
+          { name: 'submission_status', type: 'enum', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted" | "cancelled"', note: 'Optional status filter' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_action_start',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:action:start',
+        shortLabel: 'talent:action:start (Mark In Progress)',
+        target: 'Namespace: /talent',
+        description: 'Marks an assigned workflow action as in_progress when the talent opens it.',
+        callout: '<b>Broadcast:</b> Emits <code>talent:action:updated</code> to <code>talent:&lt;id&gt;</code>.',
+        fields: [
+          { name: 'record_id', type: 'number', required: true, values: 'e.g. 1 (ID from tbl_talent_records)', note: 'Must belong to the logged-in talent' }
+        ],
+        defaultPayload: {
+          record_id: 1
+        }
+      },
+      {
+        id: 'talent_action_submit',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:action:submit',
+        shortLabel: 'talent:action:submit (Submit / Resubmit)',
+        target: 'Namespace: /talent',
+        description: 'Submits or resubmits form/confirmation data, writes tbl_talent_record_audits, and updates submission_status to pending_approval (or resubmitted).',
+        callout: 'Use REST <code>POST /api/talents/:talentId/records/:recordId/submit</code> when uploading files.',
+        fields: [
+          { name: 'record_id', type: 'number', required: true, values: 'e.g. 1 (ID from tbl_talent_records)', note: 'Must belong to logged-in talent; blocked if already approved' },
+          { name: 'submission_data', type: 'object (JSON)', required: true, values: '{ notes: "...", verification_details: "..." }', note: 'Form/quiz/confirmation response object' }
+        ],
+        defaultPayload: {
+          record_id: 1,
+          submission_data: {
+            notes: 'Completed NDA review and submitted',
+            verification_details: 'Signed in app'
+          }
+        }
+      },
+      {
+        id: 'dropbox_sign_url',
+        module: 'DROPBOX SIGN',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'dropbox:sign-url',
+        shortLabel: 'dropbox:sign-url (Get Embedded Sign URL)',
+        target: 'Namespace: /talent',
+        description: 'Generates (or reuses) a per-talent Dropbox Sign embedded signature request for a sign_document step and returns sign_url, signature_request_id, signature_id, and client_id.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>dropbox:sign-url:response</code> with <code>{ success: true, sign_url, signature_request_id, signature_id, client_id }</code>.',
+        fields: [
+          { name: 'record_id', type: 'number', required: false, values: 'e.g. 712 (ID from tbl_talent_records)', note: 'Required if step_id is omitted' },
+          { name: 'step_id', type: 'number', required: false, values: 'e.g. 350 (ID from tbl_steps)', note: 'Required if record_id is omitted; auto-spawns record if missing' }
+        ],
+        defaultPayload: {
+          record_id: 712,
+          step_id: 350
+        }
+      },
+      {
+        id: 'talent_message_send',
+        module: 'TALENT MESSAGING',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'message:send',
+        shortLabel: 'message:send (Chat Message)',
+        target: 'Namespace: /talent',
+        description: 'Sends a real-time 1-on-1 message from the talent (stored in tbl_messages) and emits message:new.',
+        callout: 'Defaults <code>receiver_id</code> to the talent&#39;s assigned agent if omitted.',
+        fields: [
+          { name: 'text', type: 'string', required: true, values: 'Non-empty message text', note: 'Message body' },
+          { name: 'receiver_id', type: 'number', required: false, values: 'e.g. 15 (agent/admin user ID)', note: 'Defaults to talent.agent_id if omitted' },
+          { name: 'receiver_type', type: 'enum', required: false, values: '"agent" | "admin" (default: "agent")', note: 'Recipient user type' }
+        ],
+        defaultPayload: {
+          receiver_id: 15,
+          receiver_type: 'agent',
+          text: 'Hi, I just submitted my NDA!'
+        }
+      },
+      {
+        id: 'talent_message_read',
+        module: 'TALENT MESSAGING',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'message:mark-read',
+        shortLabel: 'message:mark-read (Mark Read)',
+        target: 'Namespace: /talent',
+        description: 'Marks unread messages from the agent/admin as read in tbl_messages.',
+        callout: 'Defaults <code>sender_id</code> to the talent&#39;s assigned agent if omitted.',
+        fields: [
+          { name: 'sender_id', type: 'number', required: false, values: 'e.g. 15 (agent/admin user ID)', note: 'Defaults to talent.agent_id if omitted' },
+          { name: 'sender_type', type: 'enum', required: false, values: '"agent" | "admin" (default: "agent")', note: 'Sender user type' }
+        ],
+        defaultPayload: {
+          sender_id: 15,
+          sender_type: 'agent'
         }
       }
     ];
@@ -534,6 +795,7 @@
     let activeModalEntry = null;
 
     const serverUrlEl = document.getElementById('serverUrl');
+    const namespaceSelectEl = document.getElementById('namespaceSelect');
     const guestTokenEl = document.getElementById('guestToken');
     const eventSearchEl = document.getElementById('eventSearch');
     const eventListEl = document.getElementById('eventList');
@@ -708,6 +970,35 @@
       document.getElementById('docTarget').textContent = ev.target;
       document.getElementById('docDesc').textContent = ev.description;
       document.getElementById('docCallout').innerHTML = ev.callout;
+      const fieldsEl = document.getElementById('docFields');
+      if (Array.isArray(ev.fields) && ev.fields.length > 0) {
+        const rowsHtml = ev.fields.map((f) => `
+          <tr>
+            <td><code>${escapeHtml(f.name)}</code></td>
+            <td><code>${escapeHtml(f.type)}</code></td>
+            <td><span class="${f.required ? 'req-yes' : 'req-no'}">${f.required ? 'Required' : 'Optional'}</span></td>
+            <td>${escapeHtml(f.values || '—')}${f.note ? `<div style="color:#64748b;font-size:11px;margin-top:2px;">${escapeHtml(f.note)}</div>` : ''}</td>
+          </tr>
+        `).join('');
+        fieldsEl.innerHTML = `
+          <div class="fields-wrap">
+            <div class="fields-head">Fields &amp; Allowed Values</div>
+            <table class="fields-table">
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Rule</th><th>Value / Format</th></tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      } else {
+        fieldsEl.innerHTML = `
+          <div class="fields-wrap">
+            <div class="fields-head">Fields &amp; Allowed Values</div>
+            <div style="padding:8px 10px;font-size:11.5px;color:#64748b;">No input parameters required.</div>
+          </div>
+        `;
+      }
       payloadEditorEl.value = JSON.stringify(ev.defaultPayload, null, 2);
       validateJson();
       eventSelectEl.value = id;
@@ -771,12 +1062,33 @@
         await requestGuestToken(payload);
         return;
       }
+      if (ev.id === 'talent_register' || ev.id === 'talent_login') {
+        const endpoint = ev.id === 'talent_register' ? '/api/auth/talent/register' : '/api/auth/talent/login';
+        const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+        addLog('EMIT', `POST ${endpoint} ${JSON.stringify(payload)}`);
+        const res = await fetch(`${base}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          addLog('ERR', `POST ${endpoint} (${res.status}): ${JSON.stringify(data)}`);
+          return;
+        }
+        if (data.access_token) {
+          guestTokenEl.value = data.access_token;
+          namespaceSelectEl.value = '/talent';
+        }
+        addLog('RECV', `POST ${endpoint} -> ${JSON.stringify(data)}`, data, ev.id);
+        return;
+      }
       if (!socket || !socket.connected) {
-        addLog('ERR', 'Not connected to /public. Generate a guest token and click Connect first.');
+        addLog('ERR', `Not connected to ${namespaceSelectEl.value}. Generate/login for a token and click Connect first.`);
         return;
       }
       addLog('EMIT', `${ev.name} ${JSON.stringify(payload)}`);
-      socket.timeout(10000).emit(ev.name, payload, (err, res) => {
+      socket.timeout(25000).emit(ev.name, payload, (err, res) => {
         if (err) {
           addLog('ERR', `Ack timeout for ${ev.name} (ensure backend server was restarted to load latest socket handlers)`);
           return;
@@ -797,15 +1109,19 @@
         socket.disconnect();
       }
       const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+      const ns = namespaceSelectEl.value || '/public';
       const token = guestTokenEl.value.trim();
-      addLog('INFO', `Connecting to ${base}/public ...`);
-      socket = io(`${base}/public`, {
+      addLog('INFO', `Connecting to ${base}${ns} ...`);
+      socket = io(`${base}${ns}`, {
         auth: { token },
         transports: ['polling', 'websocket'],
       });
       socket.on('connect', () => {
         setConnectedState(true, socket.id);
-        addLog('INFO', `Connected to /public (SID: ${socket.id})`);
+        addLog('INFO', `Connected to ${ns} (SID: ${socket.id})`);
+      });
+      socket.on('session:connected', (data) => {
+        addLog('RECV', `session:connected -> ${JSON.stringify(data)}`, data, 'session-connected');
       });
       socket.on('guest:connected', (data) => {
         addLog('RECV', `guest:connected -> ${JSON.stringify(data)}`, data, 'guest-connected');
@@ -821,6 +1137,23 @@
       });
       socket.on('workflow:error', (data) => {
         addLog('ERR', `workflow:error -> ${JSON.stringify(data)}`, data, 'workflow-error');
+      });
+      [
+        'talent:action:updated',
+        'submission:created',
+        'submission:resubmitted',
+        'submission:reviewed',
+        'talent:journey:updated',
+        'talent:file:uploaded',
+        'talent:notification',
+        'dropbox:sign-url:response',
+        'message:new',
+        'message:typing',
+        'message:read',
+      ].forEach((evName) => {
+        socket.on(evName, (data) => {
+          addLog('RECV', `${evName} -> ${JSON.stringify(data)}`, data, evName);
+        });
       });
       socket.on('connect_error', (err) => {
         setConnectedState(false, null);

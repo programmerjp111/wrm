@@ -8,6 +8,7 @@ const User = require('../models/User');
 const AgentType = require('../models/AgentType');
 const multer = require('../config/multer');
 const { wrapEmailHtml } = require('../utils/wrapEmailHtml');
+const { verifyAccessToken } = require('../utils/jwt');
 
 const mailer = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
@@ -206,6 +207,51 @@ router.put('/:id', multer.single('profile_photo'), async (req, res) => {
 
     const full = await User.findByPk(user.id, { include });
     res.json(formatRow(req, full));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// PUT /api/agents/:id/password (Admin only)
+router.put('/:id/password', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    if (!token) {
+      return res.status(401).json({ message: 'Authorization token is required.' });
+    }
+
+    let decoded;
+    try {
+      decoded = verifyAccessToken(token);
+    } catch {
+      return res.status(401).json({ message: 'Invalid or expired access token.' });
+    }
+
+    const actingUser = decoded?.user_id
+      ? await User.findByPk(decoded.user_id, { attributes: ['id', 'type'] })
+      : null;
+    if (!actingUser || actingUser.type !== 'admin') {
+      return res.status(403).json({ message: 'Only admins can change an agent password.' });
+    }
+
+    const { password, confirm_password } = req.body || {};
+    const newPassword = String(password || '');
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+    }
+    if (confirm_password !== undefined && newPassword !== String(confirm_password)) {
+      return res.status(400).json({ message: 'Passwords do not match.' });
+    }
+
+    const agent = await User.findOne({ where: { id: req.params.id, type: 'agent' } });
+    if (!agent) {
+      return res.status(404).json({ message: 'Agent not found.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await agent.update({ password: hashedPassword });
+    res.json({ message: 'Agent password updated successfully.' });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

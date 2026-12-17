@@ -11,8 +11,21 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port,
+      allowedHosts: true,
       proxy: {
         '/api': `http://localhost:${backendPort}`,
+        '/storage': `http://localhost:${backendPort}`,
+        '/socket.io': {
+          target: `http://localhost:${backendPort}`,
+          ws: true,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err) => {
+              if (err?.code === 'EPIPE' || err?.code === 'ECONNRESET') return;
+              console.error('socket.io proxy error:', err.message);
+            });
+          },
+        },
       },
     },
   };

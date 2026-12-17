@@ -7,7 +7,10 @@ const User = require('../models/User');
 const Document = require('../models/Document');
 const DropboxDoc = require('../models/DropboxDoc');
 const EmailTemplate = require('../models/EmailTemplate');
+const Talent = require('../models/Talent');
+const TalentRecord = require('../models/TalentRecord');
 const { ensureTasksForSteps, formatTaskSummary } = require('./taskSync');
+const { buildDerivedJourney, spawnStageWorkflowActions, isStepRecordComplete } = require('./talentRecordService');
 
 function parseJsonField(val, fallback) {
   if (val === null || val === undefined) return fallback;
@@ -33,6 +36,34 @@ function formatAgent(agent, baseUrl) {
     last_name: raw.last_name,
     email: raw.email || null,
     profile_photo_url,
+  };
+}
+
+function formatDropboxDoc(doc, baseUrl) {
+  if (!doc) return null;
+  const raw = typeof doc.toJSON === 'function' ? doc.toJSON() : doc;
+  let document_url = null;
+  if (raw.document) {
+    if (/^https?:\/\//i.test(raw.document)) {
+      document_url = raw.document;
+    } else if (raw.document.startsWith('/')) {
+      document_url = baseUrl ? `${baseUrl}${raw.document}` : raw.document;
+    } else {
+      document_url = baseUrl
+        ? `${baseUrl}/storage/uploads/${raw.document}`
+        : `/storage/uploads/${raw.document}`;
+    }
+  }
+  return {
+    id: raw.id,
+    name: raw.name,
+    file_slug: raw.file_slug || null,
+    document: raw.document || null,
+    document_url,
+    template_id: raw.template_id || null,
+    edit_url: raw.edit_url || null,
+    expires_at: raw.expires_at || null,
+    status: raw.status || null,
   };
 }
 
@@ -82,7 +113,7 @@ function buildActionConfig(s, prefix, emailTemplatesById) {
   };
 }
 
-function normalizeStepSettings(raw, ctx) {
+function normalizeStepSettings(raw, ctx, recordRow = null) {
   const s = parseJsonField(raw.settings, {});
   const base = {
     stepName: s.stepName ?? raw.title,
@@ -97,34 +128,63 @@ function normalizeStepSettings(raw, ctx) {
       };
 
     case 'sign_document': {
+      const resolvedTemplateName = s.templateName ?? raw.content ?? null;
       const dbDocId = s.selectedDbDocId ? String(s.selectedDbDocId) : null;
-      const dropboxDoc = dbDocId && ctx.dropboxDocsById.has(dbDocId)
-        ? ctx.dropboxDocsById.get(dbDocId)
-        : null;
+      const rawTmplId = s.dropboxTemplateId ? String(s.dropboxTemplateId) : null;
+      const nameKey = resolvedTemplateName ? String(resolvedTemplateName).trim().toLowerCase() : null;
+
+      const dropboxDoc =
+        (dbDocId && ctx.dropboxDocsById.get(dbDocId)) ||
+        (rawTmplId && ctx.dropboxDocsByTemplateId?.get(rawTmplId)) ||
+        (nameKey && ctx.dropboxDocsByName?.get(nameKey)) ||
+        null;
+
+      const requiresApproval = Boolean(s.needsAgentApproval);
       return {
         ...base,
-        templateName: s.templateName ?? raw.content ?? null,
-        selectedDbDocId: s.selectedDbDocId || null,
+        templateName: resolvedTemplateName ?? dropboxDoc?.name ?? null,
+        selectedDbDocId: s.selectedDbDocId || dropboxDoc?.id || null,
         dropboxTemplateId: s.dropboxTemplateId ?? dropboxDoc?.template_id ?? null,
+        documentUrl: dropboxDoc?.document_url ?? null,
         dropboxDoc,
+        template: dropboxDoc,
+        signUrlSocketEvent: 'dropbox:sign-url',
+        signUrlEndpoint: '/api/dropbox-sign/sign-url',
         notifyAgentOnSign: Boolean(s.notifyAgentOnSign),
-        needsAgentApproval: Boolean(s.needsAgentApproval),
+        needsAgentApproval: requiresApproval,
+        requiresApproval,
+        appPrompt: requiresApproval
+          ? 'Please sign and submit this document. Your agent will review and approve it once submitted.'
+          : 'Please sign and submit this document. No agent approval is required — your agent can view it once submitted.',
+        adminPrompt: requiresApproval
+          ? 'Talent submission requires agent review and approval.'
+          : 'Talent-only submission (view only — no agent approval required).',
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
     }
 
-    case 'provide_access':
+    case 'provide_access': {
+      const baseFields = Array.isArray(s.accessFields) ? s.accessFields : [];
+      const recSub = parseJsonField(recordRow?.submission_data, {});
+      const recMeta = parseJsonField(recordRow?.metadata, {});
+      const overrideFields = Array.isArray(recSub?.accessFields)
+        ? recSub.accessFields
+        : (Array.isArray(recMeta?.accessFields) ? recMeta.accessFields : null);
       return {
         ...base,
-        assignValuesNow: Boolean(s.assignValuesNow),
-        accessFields: Array.isArray(s.accessFields) ? s.accessFields : [],
+        assignValuesNow: Boolean(s.assignValuesNow || overrideFields),
+        accessFields: overrideFields || baseFields,
       };
+    }
 
     case 'talent_confirmation':
       return {
         ...base,
         confirmationButtonText: s.confirmationButtonText ?? null,
+        requiresApproval: true,
+        appPrompt: 'Please confirm to submit. Your agent will review and approve it before the next step unlocks.',
+        adminPrompt: 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.',
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
@@ -145,25 +205,43 @@ function normalizeStepSettings(raw, ctx) {
         selectedResourceFileName: s.selectedResourceFileName ?? raw.content ?? null,
       };
 
-    case 'upload_files':
+    case 'upload_files': {
+      const requiresApproval = Boolean(s.requireAgentApproval);
       return {
         ...base,
         allowedFileTypes: Array.isArray(s.allowedFileTypes) ? s.allowedFileTypes : [],
-        requireAgentApproval: Boolean(s.requireAgentApproval),
+        requireAgentApproval: requiresApproval,
+        requiresApproval,
+        appPrompt: requiresApproval
+          ? 'Please upload and submit the required file(s). Your agent will review and approve them before the next step unlocks.'
+          : 'Please upload and submit the required file(s). No agent approval is required — your agent can view them once submitted.',
+        adminPrompt: requiresApproval
+          ? 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.'
+          : 'Talent-only submission (no agent approval required).',
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
+    }
 
-    case 'complete_quiz':
+    case 'complete_quiz': {
+      const requiresApproval = Boolean(s.requireAgentApproval ?? s.quizApprovalNeeded);
       return {
         ...base,
-        requireAgentApproval: Boolean(s.requireAgentApproval ?? s.quizApprovalNeeded),
+        requireAgentApproval: requiresApproval,
+        requiresApproval,
+        appPrompt: requiresApproval
+          ? 'Please complete and submit the quiz. Your agent will review and approve it before the next step unlocks.'
+          : 'Please complete and submit the quiz. No agent approval is required.',
+        adminPrompt: requiresApproval
+          ? 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.'
+          : 'Talent-only submission (no agent approval required).',
         questions: Array.isArray(s.questions)
           ? s.questions
           : (Array.isArray(s.quizQuestions) ? s.quizQuestions : []),
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
+    }
 
     case 'assign_agent': {
       const assignedId = s.assignedAgentId ? String(s.assignedAgentId) : null;
@@ -181,6 +259,9 @@ function normalizeStepSettings(raw, ctx) {
     case 'mark_attendance':
       return {
         ...base,
+        requiresApproval: true,
+        appPrompt: 'Waiting for your agent to mark attendance. The next step will unlock once you are marked as Attended.',
+        adminPrompt: 'Agent action required: Mark talent as Attended to unlock the next step/stage.',
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
@@ -189,6 +270,9 @@ function normalizeStepSettings(raw, ctx) {
       return {
         ...base,
         alsoAssignAgent: Boolean(s.alsoAssignAgent),
+        requiresApproval: true,
+        appPrompt: 'Waiting for your agent to review and approve before the next step unlocks.',
+        adminPrompt: 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.',
         approvalConfig: buildActionConfig(s, 'approval', ctx.emailTemplatesById),
         rejectionConfig: buildActionConfig(s, 'rejection', ctx.emailTemplatesById),
       };
@@ -215,14 +299,86 @@ function groupSteps(stepsList) {
     if (a.name !== null && b.name === null) return 1;
     return 0;
   });
+  for (const grp of groups) {
+    grp.steps.sort((a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || (a.id - b.id));
+    let allPrevComplete = true;
+    for (let idx = 0; idx < grp.steps.length; idx += 1) {
+      const st = grp.steps[idx];
+      const isLocked = idx > 0 && !allPrevComplete;
+      st.is_locked = isLocked;
+      if (st.record) {
+        st.record.is_locked = isLocked;
+        st.record.can_talent_submit = Boolean(st.record.can_talent_submit && !isLocked);
+      }
+      if (!isStepRecordComplete(st.record, st.type)) {
+        allPrevComplete = false;
+      }
+    }
+  }
   return groups;
+}
+
+function formatStepRecord(record, baseUrl, stepMeta = null) {
+  if (!record) return null;
+  const raw = typeof record.toJSON === 'function' ? record.toJSON() : record;
+  let fileUrl = raw.metadata?.url || null;
+  if (raw.file_path) {
+    if (/^https?:\/\//i.test(raw.file_path)) {
+      fileUrl = raw.file_path;
+    } else {
+      fileUrl = baseUrl
+        ? `${baseUrl}/storage/app/public/talents/${raw.talent_id}/${raw.file_path}`
+        : `/storage/app/public/talents/${raw.talent_id}/${raw.file_path}`;
+    }
+  }
+  const keepOpenAfterComplete = Boolean(raw.metadata?.keep_open_after_complete || raw.metadata?.keep_open);
+  const isAgentStep = raw.step_type === 'agent_approval' || stepMeta?.actor === 'agent';
+  const actor = isAgentStep ? 'agent' : 'talent';
+  const isSubmittedOrApproved =
+    raw.approval_status === 'approved' ||
+    ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(raw.submission_status);
+  const canTalentSubmit = !isAgentStep && !isSubmittedOrApproved;
+  const isReadOnly =
+    isAgentStep ||
+    (keepOpenAfterComplete && (raw.status === 'completed' || raw.approval_status === 'approved'));
+
+  return {
+    id: raw.id,
+    record_type: raw.record_type,
+    step_type: raw.step_type ?? stepMeta?.type ?? null,
+    actor,
+    can_talent_submit: canTalentSubmit,
+    is_locked: false,
+    is_read_only: isReadOnly,
+    status: raw.status,
+    submission_status: raw.submission_status,
+    approval_status: raw.approval_status,
+    is_mandatory: Boolean(raw.is_mandatory),
+    due_date: raw.due_date ?? null,
+    submitted_at: raw.submitted_at ?? null,
+    reviewed_at: raw.reviewed_at ?? null,
+    completed_at: raw.completed_at ?? null,
+    rejection_reason: raw.rejection_reason ?? null,
+    reviewer_notes: raw.reviewer_notes ?? null,
+    submission_data: raw.submission_data ?? null,
+    file_name: raw.file_name ?? null,
+    file_url: fileUrl,
+    keep_open_after_complete: keepOpenAfterComplete,
+    agent_file_id: raw.metadata?.agent_file_id ?? null,
+    agent_file_name: raw.metadata?.agent_file_name ?? null,
+    agent_file_url: raw.metadata?.agent_file_url ?? null,
+    agent_document_category: raw.metadata?.agent_document_category ?? null,
+  };
 }
 
 function formatStep(stepRow, ctx) {
   const raw = typeof stepRow.toJSON === 'function' ? stepRow.toJSON() : stepRow;
   const outcomes = parseJsonField(raw.outcomes, []);
   const conditions = parseJsonField(raw.conditions, []);
-  const task = ctx.tasksByStepId ? formatTaskSummary(ctx.tasksByStepId.get(Number(raw.id))) : null;
+  const recordRow = ctx.recordsByStepId ? ctx.recordsByStepId.get(Number(raw.id)) : null;
+  const task = recordRow
+    ? formatTaskSummary(recordRow)
+    : (ctx.tasksByStepId ? formatTaskSummary(ctx.tasksByStepId.get(Number(raw.id))) : null);
 
   return {
     id: raw.id,
@@ -232,9 +388,10 @@ function formatStep(stepRow, ctx) {
     title: raw.title,
     content: raw.content ?? '',
     sort_order: raw.sort_order ?? 0,
-    settings: normalizeStepSettings(raw, ctx),
+    settings: normalizeStepSettings(raw, ctx, recordRow),
     outcomes: Array.isArray(outcomes) ? outcomes : [],
     conditions: Array.isArray(conditions) ? conditions : [],
+    record: formatStepRecord(recordRow, ctx.baseUrl, raw),
     task,
   };
 }
@@ -305,11 +462,11 @@ async function buildWorkflowListTree({
         })
       : [],
     User.findAll({
-      where: { type: 'agent' },
+      where: { type: { [Op.in]: ['agent', 'admin'] } },
       attributes: ['id', 'first_name', 'last_name', 'email', 'profile_photo'],
     }),
     DropboxDoc.findAll({
-      attributes: ['id', 'name', 'file_slug', 'template_id', 'edit_url', 'status'],
+      attributes: ['id', 'name', 'file_slug', 'document', 'template_id', 'edit_url', 'expires_at', 'status'],
     }),
     EmailTemplate.findAll({
       attributes: ['id', 'title', 'subject', 'status'],
@@ -317,7 +474,25 @@ async function buildWorkflowListTree({
   ]);
 
   const agentsById = new Map(agents.map((a) => [String(a.id), a]));
-  const dropboxDocsById = new Map(dropboxDocs.map((d) => [String(d.id), d.toJSON()]));
+  const dropboxDocsById = new Map();
+  const dropboxDocsByTemplateId = new Map();
+  const dropboxDocsByName = new Map();
+  for (const d of dropboxDocs) {
+    const formattedDoc = formatDropboxDoc(d, baseUrl);
+    dropboxDocsById.set(String(formattedDoc.id), formattedDoc);
+    if (formattedDoc.template_id) {
+      dropboxDocsByTemplateId.set(String(formattedDoc.template_id), formattedDoc);
+    }
+    if (formattedDoc.name) {
+      dropboxDocsByName.set(String(formattedDoc.name).trim().toLowerCase(), formattedDoc);
+    }
+    if (formattedDoc.file_slug) {
+      dropboxDocsByName.set(String(formattedDoc.file_slug).trim().toLowerCase(), formattedDoc);
+    }
+    if (formattedDoc.document) {
+      dropboxDocsByName.set(String(formattedDoc.document).trim().toLowerCase(), formattedDoc);
+    }
+  }
   const emailTemplatesById = new Map(emailTemplates.map((t) => [String(t.id), t.toJSON()]));
 
   const docsByOptionId = new Map();
@@ -336,8 +511,58 @@ async function buildWorkflowListTree({
     });
   });
 
+  let talentRow = null;
+  const journeyByStageId = new Map();
+  const recordsByStepId = new Map();
+
+  if (talent_id) {
+    talentRow = await Talent.findByPk(Number(talent_id));
+    if (talentRow) {
+      let tRecords = await TalentRecord.findAll({
+        where: {
+          talent_id: talentRow.id,
+          record_type: { [Op.in]: ['workflow_action', 'task'] },
+        },
+        order: [['sort_order', 'ASC'], ['id', 'ASC']],
+      });
+
+      // Ensure active stage (and any started stage) has workflow_action records for all its steps
+      const activeStageIds = new Set();
+      if (talentRow.current_stage_id) activeStageIds.add(Number(talentRow.current_stage_id));
+      for (const r of tRecords) {
+        if (r.stage_id) activeStageIds.add(Number(r.stage_id));
+      }
+      let spawnedAny = false;
+      for (const sid of activeStageIds) {
+        const newlySpawned = await spawnStageWorkflowActions(talentRow, sid);
+        if (newlySpawned.length > 0) spawnedAny = true;
+      }
+      if (spawnedAny) {
+        tRecords = await TalentRecord.findAll({
+          where: {
+            talent_id: talentRow.id,
+            record_type: { [Op.in]: ['workflow_action', 'task'] },
+          },
+          order: [['sort_order', 'ASC'], ['id', 'ASC']],
+        });
+      }
+
+      for (const r of tRecords) {
+        if (r.step_id && !recordsByStepId.has(Number(r.step_id))) {
+          recordsByStepId.set(Number(r.step_id), r);
+        }
+      }
+      const derivedJourney = await buildDerivedJourney(talentRow, tRecords);
+      for (const j of derivedJourney) {
+        if (j.stage_id && !journeyByStageId.has(Number(j.stage_id))) {
+          journeyByStageId.set(Number(j.stage_id), j);
+        }
+      }
+    }
+  }
+
   let tasksByStepId = new Map();
-  if (syncTasks && steps.length) {
+  if (syncTasks && !talentRow && steps.length) {
     const syncResult = await ensureTasksForSteps({
       steps,
       stagesById,
@@ -348,14 +573,50 @@ async function buildWorkflowListTree({
     tasksByStepId = syncResult.tasksByStepId;
   }
 
-  const stepCtx = { agentsById, dropboxDocsById, emailTemplatesById, tasksByStepId, baseUrl };
+  const stepCtx = {
+    agentsById,
+    dropboxDocsById,
+    dropboxDocsByTemplateId,
+    dropboxDocsByName,
+    emailTemplatesById,
+    tasksByStepId,
+    recordsByStepId,
+    baseUrl,
+  };
+
+  const assignedOptions = parseJsonField(talentRow?.assigned_options, {});
 
   const stagesByPhaseId = new Map();
   stages.forEach((st) => {
     const json = st.toJSON();
-    const rawOptions = Array.isArray(json.options)
+    let rawOptions = Array.isArray(json.options)
       ? [...json.options].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id)
       : [];
+
+    const hadChildOptions = rawOptions.length > 0;
+    if (talentRow && hadChildOptions) {
+      const hasExplicit =
+        Object.prototype.hasOwnProperty.call(assignedOptions, String(json.id)) ||
+        Object.prototype.hasOwnProperty.call(assignedOptions, json.name);
+      const assignedOpt = assignedOptions[String(json.id)] ?? assignedOptions[json.name];
+      const assignedList = Array.isArray(assignedOpt)
+        ? assignedOpt.map(String).filter(Boolean)
+        : (assignedOpt ? [String(assignedOpt)] : []);
+      if (hasExplicit && Array.isArray(assignedOpt)) {
+        rawOptions = rawOptions.filter(
+          (o) =>
+            assignedList.includes(String(o.id)) ||
+            assignedList.some((v) => v.toLowerCase() === o.name.toLowerCase())
+        );
+      } else if (assignedList.length > 0) {
+        const matched = rawOptions.filter(
+          (o) =>
+            assignedList.includes(String(o.id)) ||
+            assignedList.some((v) => v.toLowerCase() === o.name.toLowerCase())
+        );
+        if (matched.length > 0) rawOptions = matched;
+      }
+    }
 
     let options;
     if (rawOptions.length > 0) {
@@ -370,18 +631,22 @@ async function buildWorkflowListTree({
           })
           .map((s) => formatStep(s, stepCtx));
 
+        const stageAgent = formatAgent(json.agent, baseUrl);
         const optAgent = opt.agent_id && agentsById.has(String(opt.agent_id))
           ? formatAgent(agentsById.get(String(opt.agent_id)), baseUrl)
-          : null;
+          : stageAgent;
 
         return {
           id: opt.id,
           name: opt.name,
+          agent_id: opt.agent_id ?? json.agent_id ?? null,
           agent: optAgent,
           groups: groupSteps(optSteps),
           resources: docsByOptionId.get(String(opt.id)) || [],
         };
       });
+    } else if (hadChildOptions) {
+      options = [];
     } else {
       const seen = new Set();
       const directSteps = steps
@@ -397,6 +662,7 @@ async function buildWorkflowListTree({
         {
           id: json.id,
           name: 'Default',
+          agent_id: json.agent_id ?? null,
           agent: formatAgent(json.agent, baseUrl),
           groups: groupSteps(directSteps),
           resources: docsByOptionId.get(String(json.id)) || [],
@@ -404,12 +670,18 @@ async function buildWorkflowListTree({
       ];
     }
 
+    const journeyRec = journeyByStageId.get(Number(json.id)) || null;
     const formattedStage = {
       id: json.id,
       name: json.name,
       description: json.description ?? null,
       duration: json.duration ?? null,
       sort_order: json.sort_order ?? 0,
+      journey_record_id: journeyRec?.id ?? null,
+      journey_status: journeyRec?.status ?? (talentRow ? 'locked' : null),
+      start_date: journeyRec?.start_date ?? null,
+      completed_at: journeyRec?.completed_at ?? null,
+      agent_id: json.agent_id ?? null,
       agent: formatAgent(json.agent, baseUrl),
       rules: parseJsonField(json.rules, []),
       options,

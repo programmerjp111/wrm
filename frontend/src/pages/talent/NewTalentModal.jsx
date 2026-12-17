@@ -10,16 +10,17 @@ const initialForm = {
   type: 'Model',
   division: newTalentDivisions[0],
   location: 'In town',
-  agentId: '',
   workflowId: '',
 };
 
 export default function NewTalentModal({ open, onClose, onCreated }) {
   const [form, setForm] = useState(initialForm);
   const [stages, setStages] = useState(optionalStages);
-  const [agents, setAgents] = useState([]);
   const [workflows, setWorkflows] = useState([]);
   const [divisions, setDivisions] = useState(newTalentDivisions);
+  const [stageOptions, setStageOptions] = useState([]);
+  const [stageOptionsLoading, setStageOptionsLoading] = useState(false);
+  const [assignedOptions, setAssignedOptions] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -28,15 +29,15 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
     setError('');
     setForm(initialForm);
     setStages(optionalStages.map((s) => ({ ...s })));
+    setStageOptions([]);
+    setAssignedOptions({});
 
     let cancelled = false;
     Promise.all([
-      fetch('/api/agents').then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch('/api/workflows').then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch('/api/agent-types').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]).then(([agentRows, workflowRows, typeRows]) => {
+    ]).then(([workflowRows, typeRows]) => {
       if (cancelled) return;
-      const agentList = Array.isArray(agentRows) ? agentRows : [];
       const wfList = Array.isArray(workflowRows)
         ? workflowRows.filter((w) => w.status === 'published')
         : [];
@@ -44,7 +45,6 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
         ? typeRows.filter((t) => t.category === 'division').map((t) => t.name)
         : [];
 
-      setAgents(agentList);
       setWorkflows(wfList);
       if (divList.length > 0) setDivisions(divList);
 
@@ -52,7 +52,6 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
       setForm((f) => ({
         ...f,
         division: divList[0] || f.division,
-        agentId: agentList[0]?.id ? String(agentList[0].id) : '',
         workflowId: defaultWf?.id ? String(defaultWf.id) : '',
       }));
     });
@@ -61,6 +60,58 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
       cancelled = true;
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !form.workflowId) {
+      setStageOptions([]);
+      setAssignedOptions({});
+      setStageOptionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setStageOptions([]);
+    setStageOptionsLoading(true);
+    fetch(`/api/workflows/${form.workflowId}/options`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        if (cancelled) return;
+        setStageOptions(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!cancelled) setStageOptions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setStageOptionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, form.workflowId]);
+
+  useEffect(() => {
+    if (!stageOptions.length) return;
+    let isMinor = false;
+    if (form.dob) {
+      const birth = new Date(form.dob);
+      if (!Number.isNaN(birth.getTime())) {
+        const today = new Date();
+        let age = today.getFullYear() - birth.getFullYear();
+        const m = today.getMonth() - birth.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age -= 1;
+        isMinor = age < 18;
+      }
+    }
+    const next = {};
+    for (const st of stageOptions) {
+      const opts = st.options || [];
+      if (!opts.length) continue;
+      const preferred = isMinor
+        ? opts.find((o) => /minor|guardian|under\s*18/i.test(o.name))
+        : opts.find((o) => /adult|18\+/i.test(o.name));
+      next[String(st.stage_id)] = [String((preferred || opts[0]).id)];
+    }
+    setAssignedOptions(next);
+  }, [stageOptions, form.dob]);
 
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -97,9 +148,9 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
           type: form.type,
           division: form.division,
           location: form.location,
-          agent_id: form.agentId ? Number(form.agentId) : null,
           workflow_id: form.workflowId ? Number(form.workflowId) : null,
           optional_stages: enabledOptionalStages,
+          assigned_options: Object.keys(assignedOptions).length > 0 ? assignedOptions : null,
           status: 'invited',
         }),
       });
@@ -194,17 +245,6 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
           </select>
         </div>
         <div className="col-md-6">
-          <label className="form-label fw-semibold">Assigned agent</label>
-          <select className="form-select" value={form.agentId} onChange={(e) => update('agentId', e.target.value)}>
-            {agents.length === 0 && <option value="">Unassigned</option>}
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {`${a.first_name || ''} ${a.last_name || ''}`.trim() || a.email}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="col-md-6">
           <label className="form-label fw-semibold">Workflow</label>
           <select className="form-select" value={form.workflowId} onChange={(e) => update('workflowId', e.target.value)}>
             {workflows.length === 0 && <option value="">No published workflow</option>}
@@ -216,6 +256,63 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
           </select>
         </div>
       </div>
+
+      {stageOptionsLoading ? (
+        <div className="mb-4 text-muted fs-7">Loading stage options…</div>
+      ) : stageOptions.length > 0 && (
+        <div className="mb-4">
+          <label className="form-label fw-semibold d-block mb-2">
+            Stage Options
+            {form.dob && (
+              <span className="text-muted fw-normal fs-8 ms-2">(auto-selected from Date of birth)</span>
+            )}
+          </label>
+          <div className="row g-3">
+            {stageOptions.map((st) => {
+              const rawSelected = assignedOptions[String(st.stage_id)];
+              const selectedIds = Array.isArray(rawSelected)
+                ? rawSelected.map(String)
+                : (rawSelected ? [String(rawSelected)] : []);
+              return (
+                <div className="col-md-6" key={st.stage_id}>
+                  <div className="p-3 rounded border bg-light h-100">
+                    <div className="fw-semibold text-dark fs-7 mb-1">{st.stage_name}</div>
+                    {st.phase_name && <div className="text-muted fs-8 mb-2">{st.phase_name}</div>}
+                    <div className="d-flex flex-wrap gap-4">
+                      {st.options.map((opt) => {
+                        const optId = String(opt.id);
+                        const checked = selectedIds.includes(optId);
+                        return (
+                          <div className="form-check" key={opt.id}>
+                            <input
+                              className="form-check-input"
+                              type="checkbox"
+                              id={`new-stage-opt-${st.stage_id}-${opt.id}`}
+                              checked={checked}
+                              onChange={() => {
+                                const nextIds = checked
+                                  ? selectedIds.filter((x) => x !== optId)
+                                  : [...selectedIds, optId];
+                                setAssignedOptions((prev) => ({
+                                  ...prev,
+                                  [String(st.stage_id)]: nextIds,
+                                }));
+                              }}
+                            />
+                            <label className=" fs-7" htmlFor={`new-stage-opt-${st.stage_id}-${opt.id}`}>
+                              {opt.name}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <label className="form-label fw-semibold">Optional stages</label>
       <div className="d-flex flex-column gap-2">

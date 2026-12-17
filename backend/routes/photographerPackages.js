@@ -3,10 +3,13 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const PhotographerPackage = require('../models/PhotographerPackage');
+const { resolvePhotographerId, resolveParamId } = require('../utils/idCrypto');
+
+router.use(resolveParamId('photographerId', resolvePhotographerId, 'photographer reference', 'photographerId'));
 
 const storage = multer.diskStorage({
   destination(req, file, cb) {
-    const dir = path.join(__dirname, '../storage/app/public/photographer-packages', String(req.params.photographerId || 'temp'));
+    const dir = path.join(__dirname, '../storage/app/public/photographer-packages', String(req.photographerId || 'temp'));
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -36,7 +39,7 @@ function withUrl(req, r) {
 router.get('/', async (req, res) => {
   try {
     const rows = await PhotographerPackage.findAll({
-      where: { photographer_id: req.params.photographerId },
+      where: { photographer_id: req.photographerId },
       order: [['id', 'ASC']],
     });
     res.json(rows.map((r) => withUrl(req, r)));
@@ -53,10 +56,10 @@ router.post('/', (req, res) => {
       const { title, description, shoot_duration, price } = req.body;
       let photo = null;
       if (req.file) {
-        photo = `app/public/photographer-packages/${req.params.photographerId}/${req.file.filename}`;
+        photo = `app/public/photographer-packages/${req.photographerId}/${req.file.filename}`;
       }
       const pkg = await PhotographerPackage.create({
-        photographer_id: req.params.photographerId,
+        photographer_id: req.photographerId,
         title, description: description || null,
         shoot_duration: shoot_duration || null,
         price: price || null,
@@ -75,7 +78,7 @@ router.put('/:id', (req, res) => {
     if (err) return res.status(400).json({ message: err.message });
     try {
       const pkg = await PhotographerPackage.findOne({
-        where: { id: req.params.id, photographer_id: req.params.photographerId },
+        where: { id: req.params.id, photographer_id: req.photographerId },
       });
       if (!pkg) return res.status(404).json({ message: 'Not found' });
 
@@ -87,7 +90,7 @@ router.put('/:id', (req, res) => {
           const old = path.join(__dirname, '../storage', pkg.photo);
           if (fs.existsSync(old)) fs.unlinkSync(old);
         }
-        photo = `app/public/photographer-packages/${req.params.photographerId}/${req.file.filename}`;
+        photo = `app/public/photographer-packages/${req.photographerId}/${req.file.filename}`;
       }
 
       await pkg.update({ title, description: description || null, shoot_duration: shoot_duration || null, price: price || null, photo });
@@ -102,7 +105,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const pkg = await PhotographerPackage.findOne({
-      where: { id: req.params.id, photographer_id: req.params.photographerId },
+      where: { id: req.params.id, photographer_id: req.photographerId },
     });
     if (!pkg) return res.status(404).json({ message: 'Not found' });
     if (pkg.photo) {

@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import Avatar from '../../components/common/Avatar';
 import EmojiPicker from 'emoji-picker-react';
 import { useAuth } from '../../context/AuthContext';
+import { toasts } from '../../utils/toasts';
 
 export default function Messages() {
   const { auth } = useAuth();
@@ -31,6 +32,10 @@ export default function Messages() {
 
   const myType = me?.type || 'agent';
 
+  function threadKey(t) {
+    return `${t.type}:${t.rawId}`;
+  }
+
   function fetchUnread() {
     if (!me) return;
     fetch(`/api/messages/unread-per-sender?receiver_id=${me.id}&receiver_type=${myType}`)
@@ -38,7 +43,10 @@ export default function Messages() {
       .then((data) => {
         if (data && typeof data === 'object') {
           const currentThread = activeRef.current;
-          if (currentThread) delete data[currentThread.rawId];
+          if (currentThread) {
+            delete data[threadKey(currentThread)];
+            delete data[currentThread.rawId];
+          }
           setUnreadMap(data);
         }
       })
@@ -53,13 +61,25 @@ export default function Messages() {
       .catch(() => { });
   }
 
-  // Fetch agents + admins list
+  // Fetch agents + admins + talents list
   useEffect(() => {
+    const talentsPromise =
+      myType === 'agent' && me?.id
+        ? fetch(`/api/talent-workflows?agent_id=${me.id}`)
+            .then((r) => (r.ok ? r.json() : { talents: [] }))
+            .then((d) => (Array.isArray(d?.talents) ? d.talents : []))
+            .catch(() => [])
+        : fetch('/api/talents')
+            .then((r) => (r.ok ? r.json() : []))
+            .then((rows) => (Array.isArray(rows) ? rows : []))
+            .catch(() => []);
+
     Promise.all([
-      fetch('/api/agents').then((r) => r.json()),
-      fetch('/api/auth/admins').then((r) => r.json()),
+      fetch('/api/agents').then((r) => r.json()).catch(() => []),
+      fetch('/api/auth/admins').then((r) => r.json()).catch(() => []),
+      talentsPromise,
     ])
-      .then(([apiAgents, apiAdmins]) => {
+      .then(([apiAgents, apiAdmins, apiTalents]) => {
         const agentThreads = Array.isArray(apiAgents)
           ? apiAgents
             .filter((a) => !me || a.id !== me.id)
@@ -74,6 +94,7 @@ export default function Messages() {
               type: a.type || 'agent',
               isAgent: true,
               isAdmin: false,
+              isTalent: false,
               photo: a.profile_photo_url || null,
             }))
           : [];
@@ -92,15 +113,33 @@ export default function Messages() {
               type: a.type || 'admin',
               isAgent: false,
               isAdmin: true,
+              isTalent: false,
               photo: a.profile_photo_url || null,
             }))
           : [];
 
-        setThreads([...adminThreads, ...agentThreads]);
+        const talentThreads = Array.isArray(apiTalents)
+          ? apiTalents.map((t) => ({
+              id: `talent-${t.id}`,
+              rawId: t.id,
+              name: t.full_name || 'Unnamed Talent',
+              email: t.email || '',
+              duty: t.type || '',
+              division: t.division || '',
+              role: 'Talent',
+              type: 'talent',
+              isAgent: false,
+              isAdmin: false,
+              isTalent: true,
+              photo: t.profile_photo_url || null,
+            }))
+          : [];
+
+        setThreads([...adminThreads, ...agentThreads, ...talentThreads]);
       })
       .catch(console.error)
       .finally(() => { setLoading(false); fetchUnread(); fetchLastMessages(); });
-  }, [me]);
+  }, [me, myType]);
 
   // Poll unread counts + last messages every 10s
   useEffect(() => {
@@ -122,15 +161,17 @@ export default function Messages() {
     source.onmessage = async (event) => {
       const incoming = JSON.parse(event.data);
       const currentThread = activeRef.current;
-      const partnerId = String(incoming.sender_id) === String(me.id)
-        ? incoming.receiver_id
-        : incoming.sender_id;
+      const isMeSender = String(incoming.sender_id) === String(me.id) && incoming.sender_type === myType;
+      const partnerId = isMeSender ? incoming.receiver_id : incoming.sender_id;
+      const partnerType = isMeSender ? incoming.receiver_type : incoming.sender_type;
+      const partnerKey = `${partnerType}:${partnerId}`;
       const isActiveConversation = currentThread
-        && String(partnerId) === String(currentThread.rawId);
+        && String(partnerId) === String(currentThread.rawId)
+        && partnerType === currentThread.type;
 
       setLastMsgMap((prev) => ({
         ...prev,
-        [partnerId]: {
+        [partnerKey]: {
           text: incoming.text || (incoming.attachment_type !== 'none'
             ? `📎 ${incoming.attachment_name || 'Attachment'}`
             : ''),
@@ -170,10 +211,11 @@ export default function Messages() {
             }),
           }).catch(() => { });
         }
-      } else if (String(incoming.receiver_id) === String(me.id)) {
+      } else if (String(incoming.receiver_id) === String(me.id) && incoming.receiver_type === myType) {
+        const senderKey = `${incoming.sender_type}:${incoming.sender_id}`;
         setUnreadMap((prev) => ({
           ...prev,
-          [incoming.sender_id]: (prev[incoming.sender_id] || 0) + 1,
+          [senderKey]: (prev[senderKey] || 0) + 1,
         }));
       }
     };
@@ -229,7 +271,12 @@ export default function Messages() {
         }),
       });
       // Clear unread badge for this thread
-      setUnreadMap((prev) => { const n = { ...prev }; delete n[thread.rawId]; return n; });
+      setUnreadMap((prev) => {
+        const n = { ...prev };
+        delete n[threadKey(thread)];
+        delete n[thread.rawId];
+        return n;
+      });
       fetchLastMessages();
     } catch (err) {
       console.error('loadConversation error:', err);
@@ -308,7 +355,7 @@ export default function Messages() {
   }, [messages]);
 
   async function handleSend() {
-    if ((!draft.trim() && !attachedFile) || !active || !me || sending) return;
+    if ((!draft.trim() && !attachedFile) || !active?.rawId || !me?.id || sending) return;
     setSending(true);
     try {
       const formData = new FormData();
@@ -320,19 +367,23 @@ export default function Messages() {
       if (attachedFile) formData.append('attachment', attachedFile);
 
       const res = await fetch('/api/messages', { method: 'POST', body: formData });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.message || `Failed to send message (HTTP ${res.status}).`);
+      }
       const saved = await res.json();
       setMessages((prev) => [...prev, saved]);
       // Update last message map immediately
       setLastMsgMap((prev) => ({
         ...prev,
-        [active.rawId]: { text: saved.text || (saved.attachment_type !== 'none' ? `📎 ${saved.attachment_name || 'Attachment'}` : ''), created_at: saved.created_at },
+        [threadKey(active)]: { text: saved.text || (saved.attachment_type !== 'none' ? `📎 ${saved.attachment_name || 'Attachment'}` : ''), created_at: saved.created_at },
       }));
       setDraft('');
       clearAttachment();
       setShowEmoji(false);
     } catch (err) {
       console.error('Send error:', err);
+      toasts.error(err.message || 'Failed to send message.');
     } finally {
       setSending(false);
     }
@@ -378,11 +429,14 @@ export default function Messages() {
       if (!matchesSearch) return false;
       if (filter === 'agents') return t.isAgent;
       if (filter === 'admins') return t.isAdmin;
+      if (filter === 'talents') return t.isTalent;
       return true;
     })
     .sort((a, b) => {
-      const ta = lastMsgMap[a.rawId]?.created_at ? new Date(lastMsgMap[a.rawId].created_at).getTime() : 0;
-      const tb = lastMsgMap[b.rawId]?.created_at ? new Date(lastMsgMap[b.rawId].created_at).getTime() : 0;
+      const aMsg = lastMsgMap[threadKey(a)] || lastMsgMap[a.rawId];
+      const bMsg = lastMsgMap[threadKey(b)] || lastMsgMap[b.rawId];
+      const ta = aMsg?.created_at ? new Date(aMsg.created_at).getTime() : 0;
+      const tb = bMsg?.created_at ? new Date(bMsg.created_at).getTime() : 0;
       return tb - ta; // latest message first, no messages go to bottom
     });
 
@@ -407,7 +461,7 @@ export default function Messages() {
               <input
                 type="text"
                 className="form-control form-control-solid"
-                placeholder="Search agents..."
+                placeholder="Search people..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -417,7 +471,7 @@ export default function Messages() {
                 type="button"
                 className={`btn btn-sm flex-grow-1 py-1 px-2 border-0 ${filter === 'all' ? 'bg-white shadow-sm fw-bold text-dark' : 'text-muted'}`}
                 onClick={() => setFilter('all')}
-                style={{ fontSize: '12px' }}
+                style={{ fontSize: '11px' }}
               >
                 All ({threads.length})
               </button>
@@ -425,7 +479,7 @@ export default function Messages() {
                 type="button"
                 className={`btn btn-sm flex-grow-1 py-1 px-2 border-0 ${filter === 'admins' ? 'bg-white shadow-sm fw-bold text-danger' : 'text-muted'}`}
                 onClick={() => setFilter('admins')}
-                style={{ fontSize: '12px' }}
+                style={{ fontSize: '11px' }}
               >
                 Admins ({threads.filter((t) => t.isAdmin).length})
               </button>
@@ -433,9 +487,17 @@ export default function Messages() {
                 type="button"
                 className={`btn btn-sm flex-grow-1 py-1 px-2 border-0 ${filter === 'agents' ? 'bg-white shadow-sm fw-bold text-primary' : 'text-muted'}`}
                 onClick={() => setFilter('agents')}
-                style={{ fontSize: '12px' }}
+                style={{ fontSize: '11px' }}
               >
                 Agents ({threads.filter((t) => t.isAgent).length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm flex-grow-1 py-1 px-2 border-0 ${filter === 'talents' ? 'bg-white shadow-sm fw-bold text-success' : 'text-muted'}`}
+                onClick={() => setFilter('talents')}
+                style={{ fontSize: '11px' }}
+              >
+                Talents ({threads.filter((t) => t.isTalent).length})
               </button>
             </div>
           </div>
@@ -444,9 +506,13 @@ export default function Messages() {
             {loading ? (
               <div className="p-4 text-center text-muted fs-7">Loading…</div>
             ) : filteredThreads.length === 0 ? (
-              <div className="p-4 text-center text-muted fs-7">No agents found</div>
+              <div className="p-4 text-center text-muted fs-7">No conversations found</div>
             ) : (
-              filteredThreads.map((t) => (
+              filteredThreads.map((t) => {
+                const tKey = threadKey(t);
+                const tLast = lastMsgMap[tKey];
+                const tUnread = unreadMap[tKey] || 0;
+                return (
                 <div
                   key={t.id}
                   role="button"
@@ -454,6 +520,7 @@ export default function Messages() {
                     setActiveId(t.id);
                     setUnreadMap((prev) => {
                       const next = { ...prev };
+                      delete next[tKey];
                       delete next[t.rawId];
                       return next;
                     });
@@ -473,37 +540,44 @@ export default function Messages() {
                   <div className="flex-grow-1 min-w-0">
                     <div className="d-flex align-items-center justify-content-between gap-1 mb-1">
                       <div className="d-flex align-items-center min-w-0 me-1">
-                        <span className={`fs-7 text-truncate fw-semibold ${activeId !== t.id && unreadMap[t.rawId] ? 'text-dark' : 'text-gray-800'}`}>{t.name}</span>
+                        <span className={`fs-7 text-truncate fw-semibold ${activeId !== t.id && tUnread ? 'text-dark' : 'text-gray-800'}`}>{t.name}</span>
                         <span
-                          className={`badge ms-2 flex-shrink-0 ${t.isAdmin ? 'badge-light-danger border border-danger' : 'badge-light-primary border border-primary'} border-opacity-25`}
+                          className={`badge ms-2 flex-shrink-0 ${
+                            t.isAdmin
+                              ? 'badge-light-danger border border-danger'
+                              : t.isTalent
+                                ? 'badge-light-success border border-success'
+                                : 'badge-light-primary border border-primary'
+                          } border-opacity-25`}
                           style={{ fontSize: '10px', padding: '2px 6px', fontWeight: 600 }}
                         >
                           {t.role}
                         </span>
                       </div>
-                      {lastMsgMap[t.rawId]?.created_at && (
-                        <span className="fs-9 text-muted flex-shrink-0">{formatTime(lastMsgMap[t.rawId].created_at)}</span>
+                      {tLast?.created_at && (
+                        <span className="fs-9 text-muted flex-shrink-0">{formatTime(tLast.created_at)}</span>
                       )}
                     </div>
                     <div className="d-flex align-items-center justify-content-between gap-2">
                       <div
-                        className={`fs-8 text-truncate min-w-0 flex-grow-1 ${activeId !== t.id && unreadMap[t.rawId] ? 'fw-semibold text-dark' : 'text-muted'}`}
+                        className={`fs-8 text-truncate min-w-0 flex-grow-1 ${activeId !== t.id && tUnread ? 'fw-semibold text-dark' : 'text-muted'}`}
                         style={{ lineHeight: '18px' }}
                       >
-                        {lastMsgMap[t.rawId]?.text || t.email || t.role}
+                        {tLast?.text || t.email || t.role}
                       </div>
-                      {activeId !== t.id && unreadMap[t.rawId] > 0 && (
+                      {activeId !== t.id && tUnread > 0 && (
                         <span
                           className="badge badge-circle badge-danger flex-shrink-0"
                           style={{ minWidth: 20, height: 20, fontSize: '10px', padding: '0 4px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         >
-                          {unreadMap[t.rawId]}
+                          {tUnread}
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -672,7 +746,7 @@ export default function Messages() {
               </div>
               <h4 className="fw-bold text-dark mb-2">Messages</h4>
               <p className="text-muted fs-7 mb-0">
-                {loading ? 'Loading agents…' : 'Select an agent from the list to start a conversation.'}
+                {loading ? 'Loading conversations…' : 'Select a person from the list to start a conversation.'}
               </p>
             </div>
           </div>

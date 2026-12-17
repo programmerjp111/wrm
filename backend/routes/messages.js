@@ -5,6 +5,7 @@ const multer = require('multer');
 const { Op } = require('sequelize');
 const Message = require('../models/Message');
 const User = require('../models/User');
+const Talent = require('../models/Talent');
 
 const eventClients = new Set();
 
@@ -157,16 +158,19 @@ router.get('/last-per-user', async (req, res) => {
       raw: true,
     });
 
-    // Keep only the latest message per partner
+    // Keep only the latest message per partner (keyed by both `${type}:${id}` and `${id}`)
     const result = {};
     for (const m of messages) {
-      const partnerId = String(m.sender_id) === String(user_id) ? m.receiver_id : m.sender_id;
-      if (!result[partnerId]) {
-        result[partnerId] = {
-          text: m.text || (m.attachment_type !== 'none' ? `📎 ${m.attachment_name || 'Attachment'}` : ''),
-          created_at: m.created_at,
-        };
-      }
+      const isMeSender = String(m.sender_id) === String(user_id) && m.sender_type === user_type;
+      const partnerId = isMeSender ? m.receiver_id : m.sender_id;
+      const partnerType = isMeSender ? m.receiver_type : m.sender_type;
+      const typedKey = `${partnerType}:${partnerId}`;
+      const entry = {
+        text: m.text || (m.attachment_type !== 'none' ? `📎 ${m.attachment_name || 'Attachment'}` : ''),
+        created_at: m.created_at,
+      };
+      if (!result[typedKey]) result[typedKey] = entry;
+      if (!result[partnerId]) result[partnerId] = entry;
     }
     res.json(result);
   } catch (err) {
@@ -182,15 +186,19 @@ router.get('/unread-per-sender', async (req, res) => {
     if (!receiver_id) return res.status(400).json({ message: 'receiver_id required.' });
 
     const rows = await Message.findAll({
-      attributes: ['sender_id', [Message.sequelize.fn('COUNT', Message.sequelize.col('id')), 'count']],
+      attributes: ['sender_id', 'sender_type', [Message.sequelize.fn('COUNT', Message.sequelize.col('id')), 'count']],
       where: { receiver_id, receiver_type, is_read: 0 },
-      group: ['sender_id'],
+      group: ['sender_id', 'sender_type'],
       raw: true,
     });
 
-    // { [sender_id]: count }
+    // { [`${sender_type}:${sender_id}`]: count, [sender_id]: count }
     const result = {};
-    rows.forEach((r) => { result[r.sender_id] = Number(r.count); });
+    rows.forEach((r) => {
+      const cnt = Number(r.count);
+      result[`${r.sender_type}:${r.sender_id}`] = cnt;
+      result[r.sender_id] = (result[r.sender_id] || 0) + cnt;
+    });
     res.json(result);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -212,15 +220,46 @@ router.get('/unread-count/:receiver_id', async (req, res) => {
 // POST /api/messages — Send a message (with optional attachment)
 router.post('/', upload.single('attachment'), async (req, res) => {
   try {
-    const { sender_id, receiver_id, text } = req.body;
-    if (!sender_id || !receiver_id) return res.status(400).json({ message: 'sender_id and receiver_id required.' });
+    const {
+      sender_id,
+      sender_type,
+      receiver_id,
+      receiver_type,
+      text,
+    } = req.body;
+    const senderId = Number(sender_id);
+    const receiverId = Number(receiver_id);
+    const normalizedSenderType = String(sender_type || 'agent').trim().toLowerCase();
+    const normalizedReceiverType = String(receiver_type || 'talent').trim().toLowerCase();
+
+    if (!Number.isInteger(senderId) || senderId <= 0 || !Number.isInteger(receiverId) || receiverId <= 0) {
+      return res.status(400).json({ message: 'Valid sender_id and receiver_id are required.' });
+    }
     if (!text && !req.file) return res.status(400).json({ message: 'Message text or attachment required.' });
 
     const [sender, receiver] = await Promise.all([
-      User.findByPk(sender_id, { attributes: ['id', 'type'] }),
-      User.findByPk(receiver_id, { attributes: ['id', 'type'] }),
+      normalizedSenderType === 'talent'
+        ? Talent.findByPk(senderId, { attributes: ['id'] })
+        : User.findByPk(senderId, { attributes: ['id', 'type'] }),
+      normalizedReceiverType === 'talent'
+        ? Talent.findByPk(receiverId, { attributes: ['id'] })
+        : User.findByPk(receiverId, { attributes: ['id', 'type'] }),
     ]);
-    if (!sender || !receiver) return res.status(400).json({ message: 'Sender or receiver not found.' });
+    if (!sender) {
+      console.warn('POST /api/messages sender not found:', { senderId, sender_type: normalizedSenderType });
+      return res.status(400).json({
+        message: `Sender not found (${normalizedSenderType}:${senderId}). Please sign out and sign in again.`,
+      });
+    }
+    if (!receiver) {
+      console.warn('POST /api/messages receiver not found:', { receiverId, receiver_type: normalizedReceiverType });
+      return res.status(400).json({
+        message: `Receiver not found (${normalizedReceiverType}:${receiverId}).`,
+      });
+    }
+
+    const resolvedSenderType = normalizedSenderType === 'talent' ? 'talent' : (sender.type || 'agent');
+    const resolvedReceiverType = normalizedReceiverType === 'talent' ? 'talent' : (receiver.type || 'agent');
 
     let attachment_url = null, attachment_type = 'none', attachment_name = null, attachment_size = null;
 
@@ -233,14 +272,29 @@ router.post('/', upload.single('attachment'), async (req, res) => {
 
     const message = await Message.create({
       sender_id: sender.id,
-      sender_type: sender.type,
+      sender_type: resolvedSenderType,
       receiver_id: receiver.id,
-      receiver_type: receiver.type,
+      receiver_type: resolvedReceiverType,
       text: text || null,
       attachment_url, attachment_type, attachment_name, attachment_size,
     });
 
     broadcastMessage(message);
+
+    // Also push realtime socket event to talent app if a talent is involved
+    try {
+      const { getIO } = require('../sockets');
+      const io = getIO();
+      if (resolvedReceiverType === 'talent') {
+        io.of('/talent').to(`talent:${receiver.id}`).emit('message:new', message);
+      }
+      if (resolvedSenderType === 'talent') {
+        io.of('/talent').to(`talent:${sender.id}`).emit('message:new', message);
+      }
+    } catch {
+      // socket server may not be initialized in standalone script/test mode
+    }
+
     res.status(201).json(message);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -282,4 +336,5 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+router.broadcastMessage = broadcastMessage;
 module.exports = router;

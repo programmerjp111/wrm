@@ -3,10 +3,13 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const PhotographerGallery = require('../models/PhotographerGallery');
+const { resolvePhotographerId, resolveParamId } = require('../utils/idCrypto');
+
+router.use(resolveParamId('photographerId', resolvePhotographerId, 'photographer reference', 'photographerId'));
 
 const storage = multer.diskStorage({
   destination(req, file, cb) {
-    const dir = path.join(__dirname, '../storage/app/public/photographer-gallery', String(req.params.photographerId));
+    const dir = path.join(__dirname, '../storage/app/public/photographer-gallery', String(req.photographerId));
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -34,7 +37,7 @@ function imgUrl(req, row) {
 router.get('/', async (req, res) => {
   try {
     const rows = await PhotographerGallery.findAll({
-      where: { photographer_id: req.params.photographerId },
+      where: { photographer_id: req.photographerId },
       order: [['id', 'ASC']],
     });
     res.json(rows.map((r) => imgUrl(req, r)));
@@ -51,8 +54,8 @@ router.post('/', (req, res) => {
       if (!req.files?.length) return res.status(400).json({ message: 'No images uploaded.' });
       const rows = await PhotographerGallery.bulkCreate(
         req.files.map((f) => ({
-          photographer_id: req.params.photographerId,
-          image: `app/public/photographer-gallery/${req.params.photographerId}/${f.filename}`,
+          photographer_id: req.photographerId,
+          image: `app/public/photographer-gallery/${req.photographerId}/${f.filename}`,
           size: String(f.size),
           mime_type: f.mimetype,
         }))
@@ -71,7 +74,7 @@ router.put('/:id', (req, res) => {
     if (err) return res.status(400).json({ message: err.message });
     try {
       const row = await PhotographerGallery.findOne({
-        where: { id: req.params.id, photographer_id: req.params.photographerId },
+        where: { id: req.params.id, photographer_id: req.photographerId },
       });
       if (!row) return res.status(404).json({ message: 'Not found' });
       if (!req.file) return res.status(400).json({ message: 'No image provided.' });
@@ -80,7 +83,7 @@ router.put('/:id', (req, res) => {
       const old = path.join(__dirname, '../storage', row.image);
       if (fs.existsSync(old)) fs.unlinkSync(old);
 
-      const image = `app/public/photographer-gallery/${req.params.photographerId}/${req.file.filename}`;
+      const image = `app/public/photographer-gallery/${req.photographerId}/${req.file.filename}`;
       await row.update({ image, size: String(req.file.size), mime_type: req.file.mimetype });
       res.json(imgUrl(req, row));
     } catch (e) {
@@ -93,7 +96,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const row = await PhotographerGallery.findOne({
-      where: { id: req.params.id, photographer_id: req.params.photographerId },
+      where: { id: req.params.id, photographer_id: req.photographerId },
     });
     if (!row) return res.status(404).json({ message: 'Not found' });
     const filePath = path.join(__dirname, '../storage', row.image);

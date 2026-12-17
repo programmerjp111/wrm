@@ -88,14 +88,9 @@ const OPT_STEPS = {
     },
     {
       type: 'sign_document', actor: 'talent', title: 'Sign NDA Document & Submit',
-      content: 'Standard NDA Document (Dropbox)',
+      content: 'Standard NDA Document (Dropbox) — Talent signs and submits the document. No agent approval required; agent can view the submitted document.',
       outcomes: OUTCOMES.sign,
-      settings: { notifyAgentOnSign: true, needsAgentApproval: true, showDocToTalentOnceSigned: true, templateName: 'Standard NDA Document (Dropbox)' },
-    },
-    {
-      type: 'agent_approval', actor: 'agent', title: 'Approve Signed NDA',
-      content: 'Opens Contract and files the PDF under Signed documents',
-      outcomes: OUTCOMES.approval,
+      settings: { notifyAgentOnSign: true, needsAgentApproval: false, showDocToTalentOnceSigned: true, templateName: 'Standard NDA Document (Dropbox)' },
     },
   ],
   'p1|NDA|Minor': [
@@ -106,13 +101,13 @@ const OPT_STEPS = {
     },
     {
       type: 'sign_document', actor: 'talent', title: 'Sign NDA Document & Submit (talent + guardian)',
-      content: 'Minor NDA Document — Guardian Co-Sign (Dropbox)',
+      content: 'Minor NDA Document — Guardian Co-Sign (Dropbox). Requires both talent and guardian signatures; automatically prompts agent for approval.',
       outcomes: OUTCOMES.sign,
       settings: { notifyAgentOnSign: true, needsAgentApproval: true, showDocToTalentOnceSigned: true, templateName: 'Minor NDA Document (Dropbox)' },
     },
     {
       type: 'agent_approval', actor: 'agent', title: 'Approve Signed NDA',
-      content: 'Opens Contract and files the PDF under Signed documents',
+      content: 'Review the talent + guardian signed NDA, then approve or reject. Opens Contract and files the PDF under Signed documents.',
       outcomes: OUTCOMES.approval,
     },
   ],

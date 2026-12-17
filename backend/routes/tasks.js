@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const { Op } = require('sequelize');
-const Task = require('../models/Task');
+const TalentRecord = require('../models/TalentRecord');
+const Talent = require('../models/Talent');
 const Step = require('../models/Step');
 const Stage = require('../models/Stage');
 const Phase = require('../models/Phase');
@@ -12,56 +13,91 @@ const {
   autoCreateApprovalTaskIfNeeded,
 } = require('../utils/taskSync');
 
+const NO_APPROVAL_STEP_TYPES = new Set([
+  'view_content',
+  'provide_access',
+  'view_resources',
+  'calendly',
+  'vimeo',
+]);
+
 const TASK_INCLUDES = [
+  {
+    model: Talent,
+    as: 'talent',
+    attributes: ['id', 'full_name', 'email', 'agent_id', 'workflow_id'],
+    include: [{ model: Workflow, as: 'workflow', attributes: ['id', 'name'] }],
+  },
   { model: Workflow, as: 'workflow', attributes: ['id', 'name'] },
-  { model: Phase, as: 'phase', attributes: ['id', 'name'] },
   { model: Stage, as: 'stage', attributes: ['id', 'name', 'duration'] },
-  { model: Stage, as: 'option', attributes: ['id', 'name'] },
   { model: Step, as: 'step', attributes: ['id', 'title', 'type', 'actor', 'group_name'] },
-  { model: User, as: 'agent', attributes: ['id', 'first_name', 'last_name', 'email'] },
+  { model: User, as: 'assignee', attributes: ['id', 'first_name', 'last_name', 'email'] },
 ];
 
-// GET /api/tasks
+function formatAsTask(row) {
+  const json = row.toJSON();
+  const meta = json.metadata || {};
+  return {
+    ...json,
+    talent_name: json.talent?.full_name || meta.talent_name || null,
+    agent_id: json.assigned_to || null,
+    agent: json.assignee || null,
+    actor: meta.actor || 'talent',
+    step_type: meta.step_type || json.step?.type || 'view_content',
+    category: meta.category || 'talent_action',
+    action_label: meta.action_label || 'Open',
+    outcome_data: json.submission_data || meta.outcome_data || null,
+  };
+}
+
+// GET /api/tasks (backed by tbl_talent_records)
 router.get('/', async (req, res) => {
   try {
     const { category, actor, status, talent_id, agent_id, stage_id, workflow_id } = req.query;
-    const where = {};
+    const where = {
+      record_type: { [Op.in]: ['task', 'workflow_action'] },
+      submission_status: { [Op.in]: ['submitted', 'pending_approval', 'resubmitted'] },
+      approval_status: 'pending',
+    };
 
-    if (category && category !== 'all') {
-      if (category === 'talent_action') {
-        where[Op.or] = [{ category: 'talent_action' }, { actor: 'talent' }];
-      } else {
-        where.category = category;
-      }
-    }
-    if (actor) where.actor = actor;
     if (status) where.status = status;
-    if (talent_id) where.talent_id = talent_id;
-    if (agent_id) where.agent_id = agent_id;
-    if (stage_id) where.stage_id = stage_id;
-    if (workflow_id) where.workflow_id = workflow_id;
+    if (talent_id) where.talent_id = Number(talent_id);
+    if (agent_id) where.assigned_to = Number(agent_id);
+    if (stage_id) where.stage_id = Number(stage_id);
+    if (workflow_id) where.workflow_id = Number(workflow_id);
 
-    const tasks = await Task.findAll({
+    const rows = await TalentRecord.findAll({
       where,
       include: TASK_INCLUDES,
       order: [['created_at', 'DESC'], ['id', 'DESC']],
     });
 
-    const allTasks = await Task.findAll({
-      attributes: ['id', 'category', 'actor', 'status'],
+    const formatted = rows
+      .map(formatAsTask)
+      .filter((t) => !NO_APPROVAL_STEP_TYPES.has(t.step_type));
+    const filtered = formatted.filter((t) => {
+      if (actor && t.actor !== actor) return false;
+      if (category && category !== 'all') {
+        if (category === 'talent_action') {
+          if (t.category !== 'talent_action' && t.actor !== 'talent') return false;
+        } else if (t.category !== category) {
+          return false;
+        }
+      }
+      return true;
     });
 
     const counts = {
-      all: allTasks.length,
-      talent_action: allTasks.filter((t) => t.category === 'talent_action' || t.actor === 'talent').length,
-      approvals: allTasks.filter((t) => t.category === 'approvals').length,
-      attendance: allTasks.filter((t) => t.category === 'attendance').length,
-      uploads: allTasks.filter((t) => t.category === 'uploads').length,
-      payments: allTasks.filter((t) => t.category === 'payments').length,
-      pending: allTasks.filter((t) => t.status === 'pending' || t.status === 'in_progress').length,
+      all: formatted.length,
+      talent_action: formatted.filter((t) => t.category === 'talent_action' || t.actor === 'talent').length,
+      approvals: formatted.filter((t) => t.category === 'approvals').length,
+      attendance: formatted.filter((t) => t.category === 'attendance').length,
+      uploads: formatted.filter((t) => t.category === 'uploads').length,
+      payments: formatted.filter((t) => t.category === 'payments').length,
+      pending: formatted.filter((t) => t.status === 'pending' || t.status === 'in_progress').length,
     };
 
-    res.json({ tasks, counts });
+    res.json({ tasks: filtered, counts });
   } catch (err) {
     console.error('Error fetching tasks:', err);
     res.status(500).json({ message: err.message });
@@ -107,8 +143,10 @@ router.post('/generate-from-steps', async (req, res) => {
     });
 
     res.status(201).json({
-      created_count: created.length,
-      tasks: created,
+      created: created.length,
+      message: created.length > 0
+        ? `Generated ${created.length} task(s) from workflow steps.`
+        : 'All workflow steps already have tasks.',
     });
   } catch (err) {
     console.error('Error generating tasks from steps:', err);
@@ -120,52 +158,55 @@ router.post('/generate-from-steps', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const {
-      workflow_id,
-      phase_id,
-      stage_id,
-      option_id,
-      step_id,
-      talent_id,
-      talent_name,
-      agent_id,
+      workflow_id = null,
+      phase_id = null,
+      stage_id = null,
+      option_id = null,
+      step_id = null,
+      talent_id = null,
+      talent_name = null,
+      agent_id = null,
       actor = 'talent',
       step_type = 'view_content',
       category,
       title,
-      description,
+      description = null,
       action_label,
       status = 'pending',
-      due_date,
-      outcome_data,
-    } = req.body;
+      due_date = null,
+    } = req.body || {};
 
-    if (!stage_id || !title) {
-      return res.status(400).json({ message: 'stage_id and title are required' });
+    if (!title) {
+      return res.status(400).json({ message: 'title is required' });
     }
 
     const meta = STEP_TASK_META[step_type] || { category: 'talent_action', action_label: 'Open' };
-    const task = await Task.create({
-      workflow_id: workflow_id || null,
-      phase_id: phase_id || null,
-      stage_id,
-      option_id: option_id || null,
-      step_id: step_id || null,
-      talent_id: talent_id || null,
-      talent_name: talent_name || null,
-      agent_id: agent_id || null,
-      actor,
-      step_type,
-      category: category || meta.category,
-      title: title.trim(),
-      description: description || null,
-      action_label: action_label || meta.action_label,
+    const created = await TalentRecord.create({
+      talent_id: talent_id ? Number(talent_id) : null,
+      workflow_id: workflow_id ? Number(workflow_id) : null,
+      stage_id: stage_id ? Number(stage_id) : null,
+      step_id: step_id ? Number(step_id) : null,
+      record_type: 'task',
+      title,
+      description,
       status,
-      due_date: due_date || null,
-      outcome_data: outcome_data || null,
+      submission_status: status === 'completed' ? 'approved' : 'assigned',
+      approval_status: status === 'completed' ? 'approved' : 'pending',
+      assigned_to: agent_id ? Number(agent_id) : null,
+      due_date,
+      metadata: {
+        phase_id,
+        option_id,
+        talent_name,
+        actor,
+        step_type,
+        category: category || meta.category,
+        action_label: action_label || meta.action_label,
+      },
     });
 
-    const fullTask = await Task.findByPk(task.id, { include: TASK_INCLUDES });
-    res.status(201).json(fullTask);
+    const full = await TalentRecord.findByPk(created.id, { include: TASK_INCLUDES });
+    res.status(201).json(formatAsTask(full));
   } catch (err) {
     console.error('Error creating task:', err);
     res.status(500).json({ message: err.message });
@@ -175,47 +216,41 @@ router.post('/', async (req, res) => {
 // PUT /api/tasks/:id
 router.put('/:id', async (req, res) => {
   try {
-    const task = await Task.findByPk(req.params.id);
-    if (!task) return res.status(404).json({ message: 'Task not found' });
+    const record = await TalentRecord.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Task not found' });
 
-    const {
-      title,
-      description,
-      category,
-      actor,
-      step_type,
-      action_label,
-      status,
-      due_date,
-      agent_id,
-      talent_id,
-      talent_name,
-      completed_by,
-      outcome_data,
-    } = req.body;
+    const { status, title, description, agent_id, due_date, outcome_data } = req.body || {};
+    const updates = {};
+    if (title !== undefined) updates.title = title;
+    if (description !== undefined) updates.description = description;
+    if (agent_id !== undefined) updates.assigned_to = agent_id ? Number(agent_id) : null;
+    if (due_date !== undefined) updates.due_date = due_date;
+    if (outcome_data !== undefined) updates.submission_data = outcome_data;
 
-    const nextStatus = status || task.status;
-    const isTerminal = ['completed', 'approved', 'rejected'].includes(nextStatus);
+    if (status !== undefined) {
+      updates.status = status;
+      const isTerminal = ['completed', 'approved', 'rejected'].includes(status);
+      updates.completed_at = isTerminal ? new Date() : null;
+      if (status === 'completed' || status === 'approved') {
+        updates.submission_status = 'approved';
+        updates.approval_status = 'approved';
+      } else if (status === 'rejected') {
+        updates.submission_status = 'rejected';
+        updates.approval_status = 'rejected';
+      } else {
+        updates.submission_status = 'assigned';
+        updates.approval_status = 'pending';
+      }
+    }
 
-    await task.update({
-      title: title !== undefined ? title : task.title,
-      description: description !== undefined ? description : task.description,
-      category: category !== undefined ? category : task.category,
-      actor: actor !== undefined ? actor : task.actor,
-      step_type: step_type !== undefined ? step_type : task.step_type,
-      action_label: action_label !== undefined ? action_label : task.action_label,
-      status: nextStatus,
-      due_date: due_date !== undefined ? due_date : task.due_date,
-      agent_id: agent_id !== undefined ? agent_id : task.agent_id,
-      talent_id: talent_id !== undefined ? talent_id : task.talent_id,
-      talent_name: talent_name !== undefined ? talent_name : task.talent_name,
-      completed_by: completed_by !== undefined ? completed_by : task.completed_by,
-      completed_at: isTerminal ? (task.completed_at || new Date()) : null,
-      outcome_data: outcome_data !== undefined ? outcome_data : task.outcome_data,
+    await record.update(updates);
+    const approvalTask = await autoCreateApprovalTaskIfNeeded(record);
+    const full = await TalentRecord.findByPk(record.id, { include: TASK_INCLUDES });
+
+    res.json({
+      task: formatAsTask(full),
+      approval_task: approvalTask ? formatAsTask(approvalTask) : null,
     });
-
-    const fullTask = await Task.findByPk(task.id, { include: TASK_INCLUDES });
-    res.json(fullTask);
   } catch (err) {
     console.error('Error updating task:', err);
     res.status(500).json({ message: err.message });
@@ -225,24 +260,29 @@ router.put('/:id', async (req, res) => {
 // PATCH /api/tasks/:id/status
 router.patch('/:id/status', async (req, res) => {
   try {
-    const task = await Task.findByPk(req.params.id);
-    if (!task) return res.status(404).json({ message: 'Task not found' });
+    const record = await TalentRecord.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Task not found' });
 
-    const { status, completed_by, outcome_data } = req.body;
+    const { status, completed_by = null, outcome_data } = req.body || {};
     if (!status) return res.status(400).json({ message: 'status is required' });
 
     const isTerminal = ['completed', 'approved', 'rejected'].includes(status);
-    await task.update({
+    await record.update({
       status,
-      completed_by: completed_by !== undefined ? completed_by : task.completed_by,
+      updated_by: completed_by !== undefined ? completed_by : record.updated_by,
       completed_at: isTerminal ? new Date() : null,
-      outcome_data: outcome_data !== undefined ? outcome_data : task.outcome_data,
+      submission_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'assigned',
+      approval_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending',
+      submission_data: outcome_data !== undefined ? outcome_data : record.submission_data,
     });
 
-    await autoCreateApprovalTaskIfNeeded(task);
+    const approvalTask = await autoCreateApprovalTaskIfNeeded(record);
+    const full = await TalentRecord.findByPk(record.id, { include: TASK_INCLUDES });
 
-    const fullTask = await Task.findByPk(task.id, { include: TASK_INCLUDES });
-    res.json(fullTask);
+    res.json({
+      task: formatAsTask(full),
+      approval_task: approvalTask ? formatAsTask(approvalTask) : null,
+    });
   } catch (err) {
     console.error('Error updating task status:', err);
     res.status(500).json({ message: err.message });
@@ -252,12 +292,11 @@ router.patch('/:id/status', async (req, res) => {
 // DELETE /api/tasks/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const task = await Task.findByPk(req.params.id);
-    if (!task) return res.status(404).json({ message: 'Task not found' });
-    await task.destroy();
+    const record = await TalentRecord.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Task not found' });
+    await record.destroy();
     res.json({ message: 'Deleted' });
   } catch (err) {
-    console.error('Error deleting task:', err);
     res.status(500).json({ message: err.message });
   }
 });

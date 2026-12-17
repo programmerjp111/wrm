@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import Badge from '../../components/common/Badge';
 import Modal from '../../components/modals/Modal';
+import SubmissionReviewModal from '../talent/SubmissionReviewModal';
 import { stepKinds, stepActors } from '../../mock/workflow';
 import { reminderStages, unreadMessages } from '../../mock/tasks';
 
@@ -58,6 +59,7 @@ export default function Tasks() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
   const [selectedTask, setSelectedTask] = useState(null);
+  const [reviewRecord, setReviewRecord] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
 
   const loadTasks = useCallback(async () => {
@@ -244,14 +246,36 @@ export default function Tasks() {
                       Open
                     </button>
                     {!isDone && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-light-primary flex-shrink-0"
-                        disabled={updatingId === t.id}
-                        onClick={() => handleStatusChange(t, nextStatus)}
-                      >
-                        {updatingId === t.id ? '...' : (t.action_label || 'Complete')}
-                      </button>
+                      t.step_type === 'agent_approval' ? (
+                        ['submitted', 'pending_approval', 'resubmitted'].includes(t.submission_status) ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-light-primary flex-shrink-0"
+                            onClick={() => setReviewRecord(t)}
+                          >
+                            Ready to Approve
+                          </button>
+                        ) : (
+                          <Badge tone="secondary">Waiting for Talent Submission</Badge>
+                        )
+                      ) : t.talent_id ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-light-primary flex-shrink-0"
+                          onClick={() => setReviewRecord(t)}
+                        >
+                          Review
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-light-primary flex-shrink-0"
+                          disabled={updatingId === t.id}
+                          onClick={() => handleStatusChange(t, nextStatus)}
+                        >
+                          {updatingId === t.id ? '...' : (t.action_label || 'Complete')}
+                        </button>
+                      )
                     )}
                   </div>
                 );
@@ -394,6 +418,13 @@ export default function Tasks() {
           </div>
         )}
       </Modal>
+
+      <SubmissionReviewModal
+        open={!!reviewRecord}
+        record={reviewRecord}
+        onClose={() => setReviewRecord(null)}
+        onReviewed={() => loadTasks()}
+      />
     </div>
   );
 }

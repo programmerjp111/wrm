@@ -294,7 +294,7 @@ export default function PhaseList() {
       const data = await parseJsonSafe(res);
       if (!res.ok) throw new Error(data.message || 'Failed to duplicate workflow');
       toasts.success('Workflow duplicated as draft.');
-      navigate(`/workflow/${data.id}`);
+      navigate(`/workflow/${data.ref_id || data.id}`);
     } catch (err) {
       toasts.error(err.message || 'Failed to duplicate workflow.');
     } finally {

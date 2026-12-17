@@ -6,12 +6,57 @@ const Phase = require('../models/Phase');
 const Stage = require('../models/Stage');
 const Step = require('../models/Step');
 const Document = require('../models/Document');
+const { encodeWorkflowRef, resolveWorkflowId, resolveParamId } = require('../utils/idCrypto');
+
+function withWorkflowRef(row) {
+  const json = row?.toJSON ? row.toJSON() : row;
+  return json ? { ...json, ref_id: encodeWorkflowRef(json.id) } : json;
+}
+
+router.param('id', resolveParamId('id', resolveWorkflowId, 'workflow reference'));
 
 // GET /api/workflows
 router.get('/', async (req, res) => {
   try {
     const rows = await Workflow.findAll({ order: [['id', 'ASC']] });
-    res.json(rows);
+    res.json(rows.map(withWorkflowRef));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// GET /api/workflows/:id/options — stages that have multiple branching options
+router.get('/:id/options', async (req, res) => {
+  try {
+    const phases = await Phase.findAll({
+      where: { workflow_id: req.params.id },
+      order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    });
+    const phaseIds = phases.map((p) => p.id);
+    if (!phaseIds.length) return res.json([]);
+
+    const phaseMap = new Map(phases.map((p) => [p.id, p]));
+    const parentStages = await Stage.findAll({
+      where: { phase_id: phaseIds, parent_id: null },
+      include: [{ model: Stage, as: 'options' }],
+      order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    });
+
+    const result = parentStages
+      .filter((st) => Array.isArray(st.options) && st.options.length > 0)
+      .map((st) => {
+        const sortedOpts = [...st.options].sort(
+          (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id
+        );
+        return {
+          stage_id: st.id,
+          stage_name: st.name,
+          phase_name: phaseMap.get(st.phase_id)?.name || null,
+          options: sortedOpts.map((o) => ({ id: o.id, name: o.name })),
+        };
+      });
+
+    res.json(result);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -22,7 +67,7 @@ router.get('/:id', async (req, res) => {
   try {
     const row = await Workflow.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
-    res.json(row);
+    res.json(withWorkflowRef(row));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -33,7 +78,7 @@ router.post('/', async (req, res) => {
   try {
     const { name, description, status } = req.body;
     const row = await Workflow.create({ name, description, status });
-    res.status(201).json(row);
+    res.status(201).json(withWorkflowRef(row));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -46,7 +91,7 @@ router.put('/:id', async (req, res) => {
     if (!row) return res.status(404).json({ message: 'Not found' });
     const { name, description, status } = req.body;
     await row.update({ name, description, status });
-    res.json(row);
+    res.json(withWorkflowRef(row));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -58,7 +103,7 @@ router.post('/:id/publish', async (req, res) => {
     const row = await Workflow.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
     await row.update({ status: 'published' });
-    res.json(row);
+    res.json(withWorkflowRef(row));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -236,7 +281,7 @@ router.post('/:id/duplicate', async (req, res) => {
     }
 
     await t.commit();
-    res.status(201).json(newWorkflow);
+    res.status(201).json(withWorkflowRef(newWorkflow));
   } catch (err) {
     await t.rollback();
     res.status(500).json({ message: err.message });

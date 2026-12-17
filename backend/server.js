@@ -36,6 +36,9 @@ app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/tasks', require('./routes/tasks'));
 app.use('/api/talents', require('./routes/talents'));
+app.use('/api/talents/:talentId/records', require('./routes/talentRecords'));
+app.use('/api/talent-workflows', require('./routes/talentWorkflows'));
+app.use('/api/workflow-approvals', require('./routes/workflowApprovals'));
 app.use('/api/socket', require('./routes/socket'));
 app.get('/socket-docs', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'socket-docs.html'));

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { navGroups } from '../../routes/navConfig';
+import { useAuth } from '../../context/AuthContext';
 import Icon from '../common/Icon';
 
 export default function Sidebar({ className = '' }) {
+  const { auth } = useAuth();
+  const isAdmin = auth?.user?.type === 'admin';
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -43,12 +46,15 @@ export default function Sidebar({ className = '' }) {
       <div className="app-sidebar-menu overflow-hidden flex-column-fluid">
         <div className="app-sidebar-wrapper hover-scroll-overlay-y my-2" data-kt-scroll="true">
           <div className="menu menu-column menu-rounded menu-sub-indention fw-semibold fs-6 px-3">
-            {navGroups.map((group) => (
+            {navGroups.map((group) => {
+              const visibleItems = group.items.filter((item) => !item.adminOnly || isAdmin);
+              if (visibleItems.length === 0) return null;
+              return (
               <div className="menu-item pt-3" key={group.label}>
                 <div className="menu-content">
                   <span className="menu-heading fw-bold text-uppercase fs-8">{group.label}</span>
                 </div>
-                {group.items.map((item) => (
+                {visibleItems.map((item) => (
                   <div className="menu-item" key={item.to}>
                     <NavLink
                       to={item.to}
@@ -63,7 +69,8 @@ export default function Sidebar({ className = '' }) {
                   </div>
                 ))}
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-const Task = require('../models/Task');
+const TalentRecord = require('../models/TalentRecord');
 const Step = require('../models/Step');
 
 const STEP_TASK_META = {
@@ -30,25 +30,26 @@ function computeDueDate(stage) {
   return due;
 }
 
-function formatTaskSummary(task) {
-  if (!task) return null;
-  const raw = typeof task.toJSON === 'function' ? task.toJSON() : task;
+function formatTaskSummary(record) {
+  if (!record) return null;
+  const raw = typeof record.toJSON === 'function' ? record.toJSON() : record;
+  const meta = raw.metadata || {};
   return {
     id: raw.id,
     status: raw.status,
-    category: raw.category,
-    actor: raw.actor,
-    action_label: raw.action_label,
+    category: meta.category || 'talent_action',
+    actor: meta.actor || 'talent',
+    action_label: meta.action_label || 'Open',
     talent_id: raw.talent_id ?? null,
-    talent_name: raw.talent_name ?? null,
+    talent_name: raw.talent?.full_name ?? meta.talent_name ?? null,
     due_date: raw.due_date ?? null,
     completed_at: raw.completed_at ?? null,
-    outcome_data: raw.outcome_data ?? null,
+    outcome_data: raw.submission_data ?? meta.outcome_data ?? null,
   };
 }
 
 /**
- * Ensures every step in `steps` has a corresponding row in `tbl_tasks` for `talent_id`,
+ * Ensures every step in `steps` has a corresponding row in `tbl_talent_records` for `talent_id`,
  * and returns `{ created, tasksByStepId }`.
  */
 async function ensureTasksForSteps({
@@ -67,10 +68,11 @@ async function ensureTasksForSteps({
     : null;
 
   const stepIds = steps.map((s) => s.id);
-  const existingTasks = await Task.findAll({
+  const existingTasks = await TalentRecord.findAll({
     where: {
       step_id: stepIds,
       talent_id: normalizedTalentId,
+      record_type: ['task', 'workflow_action'],
     },
     order: [['id', 'ASC']],
   });
@@ -96,27 +98,32 @@ async function ensureTasksForSteps({
       ? 'talent_action'
       : meta.category;
 
-    const task = await Task.create({
-      workflow_id: workflowId,
-      phase_id: phaseId,
-      stage_id: step.stage_id,
-      option_id: step.option_id || null,
-      step_id: step.id,
+    const record = await TalentRecord.create({
       talent_id: normalizedTalentId,
-      talent_name: talent_name || null,
-      agent_id: stage?.agent_id || null,
-      actor: step.actor || 'talent',
-      step_type: step.type,
-      category,
+      workflow_id: workflowId,
+      stage_id: step.stage_id,
+      step_id: step.id,
+      record_type: 'task',
       title: step.title,
       description: step.content || (stage ? `${stage.name}${step.group_name ? ` · ${step.group_name}` : ''}` : null),
-      action_label: meta.action_label,
       status: 'pending',
+      submission_status: 'assigned',
+      approval_status: 'pending',
+      assigned_to: stage?.agent_id || null,
       due_date: computeDueDate(stage),
+      metadata: {
+        phase_id: phaseId,
+        option_id: step.option_id || null,
+        talent_name: talent_name || null,
+        actor: step.actor || 'talent',
+        step_type: step.type,
+        category,
+        action_label: meta.action_label,
+      },
     });
 
-    created.push(task);
-    tasksByStepId.set(Number(step.id), task);
+    created.push(record);
+    tasksByStepId.set(Number(step.id), record);
   }
 
   return { created, tasksByStepId };
@@ -124,54 +131,63 @@ async function ensureTasksForSteps({
 
 /**
  * When a talent completes a talent-facing step, automatically create a pending
- * admin/agent approval task if the step requires approval and none exists yet.
+ * admin/agent approval task in tbl_talent_records if the step requires approval and none exists yet.
  */
-async function autoCreateApprovalTaskIfNeeded(task) {
-  if (!task || task.actor !== 'talent' || task.status !== 'completed') {
+async function autoCreateApprovalTaskIfNeeded(record) {
+  const meta = record?.metadata || {};
+  const actor = meta.actor || 'talent';
+  const stepType = meta.step_type;
+
+  if (!record || actor !== 'talent' || record.status !== 'completed') {
     return null;
   }
 
-  let needsApproval = APPROVAL_ELIGIBLE_STEP_TYPES.has(task.step_type);
-  if (task.step_id) {
-    const step = await Step.findByPk(task.step_id);
+  let needsApproval = APPROVAL_ELIGIBLE_STEP_TYPES.has(stepType);
+  if (record.step_id) {
+    const step = await Step.findByPk(record.step_id);
     if (step?.settings && typeof step.settings.needsAgentApproval === 'boolean') {
       needsApproval = step.settings.needsAgentApproval;
     }
   }
   if (!needsApproval) return null;
 
-  const existingApproval = await Task.findOne({
+  const existing = await TalentRecord.findAll({
     where: {
-      step_id: task.step_id || null,
-      talent_id: task.talent_id ?? null,
-      actor: 'agent',
-      category: 'approvals',
+      step_id: record.step_id || null,
+      talent_id: record.talent_id ?? null,
+      record_type: ['task', 'workflow_action'],
     },
   });
+  const existingApproval = existing.find((r) => r.metadata?.actor === 'agent' && r.metadata?.category === 'approvals');
   if (existingApproval) return existingApproval;
 
-  return Task.create({
-    workflow_id: task.workflow_id || null,
-    phase_id: task.phase_id || null,
-    stage_id: task.stage_id,
-    option_id: task.option_id || null,
-    step_id: task.step_id || null,
-    talent_id: task.talent_id ?? null,
-    talent_name: task.talent_name || null,
-    agent_id: task.agent_id || null,
-    actor: 'agent',
-    step_type: 'agent_approval',
-    category: 'approvals',
-    title: `Approve: ${task.title}`,
-    description: task.talent_name
-      ? `${task.talent_name} completed "${task.title}" and is awaiting approval.`
-      : `Talent completed "${task.title}" and is awaiting approval.`,
-    action_label: 'Approve',
+  const talentName = meta.talent_name || null;
+  return TalentRecord.create({
+    talent_id: record.talent_id ?? null,
+    workflow_id: record.workflow_id || null,
+    stage_id: record.stage_id || null,
+    step_id: record.step_id || null,
+    journey_record_id: record.journey_record_id || null,
+    record_type: 'task',
+    title: `Approve: ${record.title}`,
+    description: talentName
+      ? `${talentName} completed "${record.title}" and is awaiting approval.`
+      : `Talent completed "${record.title}" and is awaiting approval.`,
     status: 'pending',
-    due_date: task.due_date || null,
-    outcome_data: {
-      source_task_id: task.id,
-      talent_outcome: task.outcome_data || null,
+    submission_status: 'pending_approval',
+    approval_status: 'pending',
+    assigned_to: record.assigned_to || null,
+    due_date: record.due_date || null,
+    metadata: {
+      phase_id: meta.phase_id || null,
+      option_id: meta.option_id || null,
+      talent_name: talentName,
+      actor: 'agent',
+      step_type: 'agent_approval',
+      category: 'approvals',
+      action_label: 'Approve',
+      source_record_id: record.id,
+      talent_outcome: record.submission_data || meta.outcome_data || null,
     },
   });
 }

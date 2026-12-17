@@ -63,8 +63,6 @@ const Talent = sequelize.define('Talent', {
   bust: { type: DataTypes.STRING(50), allowNull: true },
   waist: { type: DataTypes.STRING(50), allowNull: true },
   hips: { type: DataTypes.STRING(50), allowNull: true },
-  shoe: { type: DataTypes.STRING(50), allowNull: true },
-  dress: { type: DataTypes.STRING(50), allowNull: true },
   hair: { type: DataTypes.STRING(100), allowNull: true },
   eyes: { type: DataTypes.STRING(100), allowNull: true },
 }, {

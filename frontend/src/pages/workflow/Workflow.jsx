@@ -52,7 +52,7 @@ export default function Workflow() {
             <div
               className="card h-100"
               role="button"
-              onClick={() => navigate(`/workflow/${w.id}`)}
+              onClick={() => navigate(`/workflow/${w.ref_id || w.id}`)}
               style={{ cursor: 'pointer' }}
             >
               <div className="card-body d-flex flex-column">
