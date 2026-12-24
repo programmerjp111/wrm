@@ -636,6 +636,49 @@
         defaultPayload: {}
       },
       {
+        id: 'account_switch',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'account:switch',
+        shortLabel: 'account:switch (Switch Linked Profile)',
+        target: 'Namespace: /talent',
+        description: 'Switches the connected talent session to another accessible profile: the primary profile linked via login_id, or a linked profile where tbl_talents.optional_id = current login id (set from CC email).',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>account:switched</code> event) with <code>{ success: true, switched: true, talent, accounts, access_token, device, room, previous_talent_id }</code>.<br>' +
+          '<b>Important:</b> The device session and <code>access_token</code> are replaced. Store the returned <code>access_token</code> for future REST/socket connections. The socket leaves the old <code>talent:&lt;id&gt;</code> room and joins the new room automatically.<br>' +
+          '<b>Alias:</b> <code>profile:switch</code>',
+        fields: [
+          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 47 (target talent profile ID)', note: 'Provide either talent_id or talent_ref' },
+          { name: 'talent_ref', type: 'string', required: false, values: 'Encrypted talent reference', note: 'Alternative to talent_id' },
+          { name: 'account_id', type: 'number', required: false, values: 'Alias of talent_id', note: 'Optional alias' },
+          { name: 'profile_id', type: 'number', required: false, values: 'Alias of talent_id', note: 'Optional alias' }
+        ],
+        defaultPayload: {
+          talent_id: 47
+        }
+      },
+      {
+        id: 'talent_profile_get',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'profile:get',
+        shortLabel: 'profile:get (Logged-in Talent Profile + Accounts)',
+        target: 'Namespace: /talent',
+        description: 'Returns the full profile of the currently connected talent (workflow, current phase/stage, assigned agent, ref_id, profile_photo_url) plus the linked accounts array. The accounts array has the same shape as the talent login response: primary profile is excluded, only other accessible profiles are listed.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>profile:get:response</code> event) with <code>{ success: true, talent, accounts }</code>.<br>' +
+          '<b>accounts</b> matches the login response <code>accounts</code>: array of linked talent objects (tbl_talents rows as JSON), excluding the active profile.<br>' +
+          '<b>Alias:</b> <code>talent:profile:get</code>',
+        fields: [],
+        defaultPayload: {}
+      },
+      {
         id: 'talent_device_fcm',
         module: 'TALENT SOCKET',
         kind: 'EVENT',
@@ -723,6 +766,26 @@
             verification_details: 'Signed in app'
           }
         }
+      },
+      {
+        id: 'talent_notification',
+        module: 'TALENT WORKFLOW',
+        kind: 'LISTEN',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:notification',
+        shortLabel: 'talent:notification (Admin Action Update)',
+        target: 'Server -> Client (/talent) room talent:<id>',
+        description: 'Emitted whenever an admin/agent provides information, uploads documents, completes an agent step, marks attendance, or approves/rejects on behalf of the agency. Clients should refresh the workflow state via workflow:list / workflow:detail or REST.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code>. Payload includes <code>talent_id</code>, <code>type</code> (e.g. "provide_access", "resource_files", "admin_action"), <code>title</code>, <code>message</code>, <code>record_id</code>, and optionally the updated <code>record</code> and <code>journeyAdvance</code>.',
+        fields: [
+          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 37', note: 'Authenticated talent ID' },
+          { name: 'type', type: 'string', required: false, values: '"provide_access" | "resource_files" | "admin_action"', note: 'Notification category' },
+          { name: 'title', type: 'string', required: false, values: 'e.g. "New information available"', note: 'Short notification title' },
+          { name: 'message', type: 'string', required: false, values: 'Human readable message', note: 'Notification body' },
+          { name: 'record_id', type: 'number', required: false, values: 'e.g. 856', note: 'tbl_talent_records id that changed' }
+        ],
+        defaultPayload: {}
       },
       {
         id: 'dropbox_sign_url',
@@ -1147,6 +1210,8 @@
         'talent:file:uploaded',
         'talent:notification',
         'dropbox:sign-url:response',
+        'account:switched',
+        'profile:get:response',
         'message:new',
         'message:typing',
         'message:read',

@@ -8,3 +8,7 @@ temp_interactive_push.bat
 
 config.bat
 node_modules
+
+# Firebase / Google service configs (never commit)
+*-firebase-adminsdk-*.json
+google-services.json

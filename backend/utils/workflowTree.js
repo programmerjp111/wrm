@@ -171,10 +171,19 @@ function normalizeStepSettings(raw, ctx, recordRow = null) {
       const overrideFields = Array.isArray(recSub?.accessFields)
         ? recSub.accessFields
         : (Array.isArray(recMeta?.accessFields) ? recMeta.accessFields : null);
+      const providedByAdmin = Boolean(recMeta?.access_provided_at || s.assignValuesNow);
+      const emptyTemplate = !s.assignValuesNow && baseFields.every((f) => !String(f?.value || '').trim());
       return {
         ...base,
         assignValuesNow: Boolean(s.assignValuesNow || overrideFields),
         accessFields: overrideFields || baseFields,
+        waitingForAdmin: Boolean(emptyTemplate && !recMeta?.access_provided_at),
+        accessProvidedAt: recMeta?.access_provided_at || null,
+        accessProvidedBy: recMeta?.access_provided_by_name || null,
+        accessProvided: providedByAdmin,
+        appPrompt: providedByAdmin
+          ? 'Your agency has provided these details. Review them to continue.'
+          : 'Waiting for your agency to provide these details.',
       };
     }
 
@@ -198,12 +207,24 @@ function normalizeStepSettings(raw, ctx, recordRow = null) {
         allowCannotAttend: Boolean(s.allowCannotAttend),
       };
 
-    case 'view_resources':
+    case 'view_resources': {
+      const recMeta = parseJsonField(recordRow?.metadata, {});
+      const attachments = Array.isArray(recMeta?.attachments) ? recMeta.attachments : [];
+      const requiresAdminUpload = !s.uploadFilesNow;
+      const uploaded = Boolean(recMeta?.admin_uploaded_at) || attachments.length > 0;
       return {
         ...base,
         uploadFilesNow: Boolean(s.uploadFilesNow),
         selectedResourceFileName: s.selectedResourceFileName ?? raw.content ?? null,
+        attachments,
+        attachmentsUploadedAt: recMeta?.admin_uploaded_at || null,
+        attachmentsUploadedBy: recMeta?.admin_uploaded_by_name || null,
+        waitingForAdmin: Boolean(requiresAdminUpload && !uploaded && raw.actor !== 'agent'),
+        appPrompt: requiresAdminUpload && !uploaded
+          ? 'Waiting for your agency to upload your files.'
+          : null,
       };
+    }
 
     case 'upload_files': {
       const requiresApproval = Boolean(s.requireAgentApproval);
@@ -368,6 +389,19 @@ function formatStepRecord(record, baseUrl, stepMeta = null) {
     agent_file_name: raw.metadata?.agent_file_name ?? null,
     agent_file_url: raw.metadata?.agent_file_url ?? null,
     agent_document_category: raw.metadata?.agent_document_category ?? null,
+    admin_files: Array.isArray(raw.metadata?.attachments)
+      ? raw.metadata.attachments.map((f) => ({
+          id: f.id || null,
+          name: f.name || f.file_name || f.original_name || 'Document',
+          url: f.url || f.file_url || null,
+          category: f.category || null,
+          uploaded_at: f.uploaded_at || null,
+        }))
+      : [],
+    access_provided_at: raw.metadata?.access_provided_at ?? null,
+    access_provided_by_name: raw.metadata?.access_provided_by_name ?? null,
+    admin_action_completed_at: raw.metadata?.admin_action_completed_at ?? null,
+    admin_action_completed_by_name: raw.metadata?.admin_action_completed_by_name ?? null,
   };
 }
 
@@ -379,6 +413,23 @@ function formatStep(stepRow, ctx) {
   const task = recordRow
     ? formatTaskSummary(recordRow)
     : (ctx.tasksByStepId ? formatTaskSummary(ctx.tasksByStepId.get(Number(raw.id))) : null);
+  const settings = normalizeStepSettings(raw, ctx, recordRow);
+  const recMeta = parseJsonField(recordRow?.metadata, {});
+  const recSub = parseJsonField(recordRow?.submission_data, {});
+  const waitingForAdmin = raw.actor !== 'agent' && (
+    (raw.type === 'provide_access' && !(settings.assignValuesNow || recMeta.access_provided_at) && !Array.isArray(recSub.accessFields))
+    || (raw.type === 'view_resources' && settings.waitingForAdmin === true)
+  );
+
+  const record = formatStepRecord(recordRow, ctx.baseUrl, raw);
+  if (record) {
+    record.waiting_for_admin = Boolean(waitingForAdmin && record.submission_status === 'assigned');
+    if (record.waiting_for_admin) record.can_talent_submit = false;
+    if (recordRow) {
+      record.access_provided_at = recMeta.access_provided_at || null;
+      record.admin_files = Array.isArray(recMeta.attachments) ? recMeta.attachments : [];
+    }
+  }
 
   return {
     id: raw.id,
@@ -388,10 +439,10 @@ function formatStep(stepRow, ctx) {
     title: raw.title,
     content: raw.content ?? '',
     sort_order: raw.sort_order ?? 0,
-    settings: normalizeStepSettings(raw, ctx, recordRow),
+    settings,
     outcomes: Array.isArray(outcomes) ? outcomes : [],
     conditions: Array.isArray(conditions) ? conditions : [],
-    record: formatStepRecord(recordRow, ctx.baseUrl, raw),
+    record,
     task,
   };
 }

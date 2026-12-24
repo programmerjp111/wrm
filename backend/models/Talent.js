@@ -4,27 +4,34 @@ const User = require('./User');
 const Workflow = require('./Workflow');
 const Phase = require('./Phase');
 const Stage = require('./Stage');
+const TalentLogin = require('./TalentLogin');
 
 const Talent = sequelize.define('Talent', {
   id: { type: DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
-  // Identity & Contact
-  full_name: { type: DataTypes.STRING(255), allowNull: false },
-  preferred_name: { type: DataTypes.STRING(150), allowNull: true },
+  talent_code: { type: DataTypes.STRING(255), allowNull: false, unique: true },
+  login_id: { type: DataTypes.BIGINT.UNSIGNED, allowNull: true },
+  optional_id: { type: DataTypes.BIGINT.UNSIGNED, allowNull: true, defaultValue: null },
   email: { type: DataTypes.STRING(255), allowNull: false, unique: true },
-  password: { type: DataTypes.STRING(255), allowNull: true },
-  phone: { type: DataTypes.STRING(50), allowNull: true },
-  dob: { type: DataTypes.DATEONLY, allowNull: true },
+  cc_email: { type: DataTypes.STRING(255), allowNull: true, defaultValue: null },
+  first_name: { type: DataTypes.STRING(255), allowNull: false },
+  last_name: { type: DataTypes.STRING(255), allowNull: false, defaultValue: '' },
+  // Read-only compatibility field for clients that still expect full_name.
+  full_name: {
+    type: DataTypes.VIRTUAL,
+    get() {
+      return [this.getDataValue('first_name'), this.getDataValue('last_name')]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+    },
+  },
   profile_photo: { type: DataTypes.TEXT, allowNull: true },
-  address: { type: DataTypes.TEXT, allowNull: true },
-  instagram: { type: DataTypes.STRING(150), allowNull: true },
-  tiktok: { type: DataTypes.STRING(150), allowNull: true },
-  // Guardian & Emergency Contact
-  guardian_name: { type: DataTypes.STRING(255), allowNull: true },
-  guardian_email: { type: DataTypes.STRING(255), allowNull: true },
-  guardian_phone: { type: DataTypes.STRING(50), allowNull: true },
-  emergency_contact_name: { type: DataTypes.STRING(255), allowNull: true },
-  emergency_contact_phone: { type: DataTypes.STRING(50), allowNull: true },
-  // Agency & Workflow Assignment
+  phone_number: { type: DataTypes.STRING(255), allowNull: true },
+  instagram: { type: DataTypes.STRING(255), allowNull: true },
+  tiktok: { type: DataTypes.STRING(255), allowNull: true },
+  guardian_first_name: { type: DataTypes.STRING(255), allowNull: true },
+  guardian_last_name: { type: DataTypes.STRING(255), allowNull: true },
+  guardian_phone: { type: DataTypes.STRING(255), allowNull: true },
   type: { type: DataTypes.ENUM('Model', 'Talent', 'Both'), allowNull: false, defaultValue: 'Model' },
   division: { type: DataTypes.STRING(100), allowNull: true },
   location: { type: DataTypes.ENUM('In town', 'Out of town'), allowNull: false, defaultValue: 'In town' },
@@ -52,19 +59,6 @@ const Talent = sequelize.define('Talent', {
       return typeof val === 'string' ? JSON.parse(val) : val;
     },
   },
-  signed_at: { type: DataTypes.DATEONLY, allowNull: true },
-  status: {
-    type: DataTypes.ENUM('invited', 'active', 'pending_phase', 'completed', 'inactive'),
-    allowNull: false,
-    defaultValue: 'invited',
-  },
-  // Measurements
-  height: { type: DataTypes.STRING(50), allowNull: true },
-  bust: { type: DataTypes.STRING(50), allowNull: true },
-  waist: { type: DataTypes.STRING(50), allowNull: true },
-  hips: { type: DataTypes.STRING(50), allowNull: true },
-  hair: { type: DataTypes.STRING(100), allowNull: true },
-  eyes: { type: DataTypes.STRING(100), allowNull: true },
 }, {
   tableName: 'tbl_talents',
   timestamps: true,
@@ -76,5 +70,9 @@ Talent.belongsTo(User, { as: 'agent', foreignKey: 'agent_id' });
 Talent.belongsTo(Workflow, { as: 'workflow', foreignKey: 'workflow_id' });
 Talent.belongsTo(Phase, { as: 'current_phase', foreignKey: 'current_phase_id' });
 Talent.belongsTo(Stage, { as: 'current_stage', foreignKey: 'current_stage_id' });
+Talent.belongsTo(TalentLogin, { as: 'login', foreignKey: 'login_id' });
+TalentLogin.hasOne(Talent, { as: 'talent', foreignKey: 'login_id' });
+Talent.belongsTo(TalentLogin, { as: 'parent_login', foreignKey: 'optional_id' });
+TalentLogin.hasMany(Talent, { as: 'switchable_profiles', foreignKey: 'optional_id' });
 
 module.exports = Talent;

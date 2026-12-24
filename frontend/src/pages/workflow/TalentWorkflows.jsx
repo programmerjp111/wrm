@@ -6,6 +6,7 @@ import Avatar from '../../components/common/Avatar';
 import Badge from '../../components/common/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket, useWorkflowSocket } from '../../context/SocketContext';
+import { talentFullName } from '../../utils/talent';
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'All Talents' },
@@ -202,9 +203,9 @@ export default function TalentWorkflows() {
                       >
                         <td>
                           <div className="d-flex align-items-center">
-                            <Avatar name={t.full_name} src={t.profile_photo_url} size={36} className="me-3" />
+                            <Avatar name={talentFullName(t)} src={t.profile_photo_url} size={36} className="me-3" />
                             <div>
-                              <div className="fw-bold text-dark">{t.full_name}</div>
+                              <div className="fw-bold text-dark">{talentFullName(t)}</div>
                               <div className="text-muted fs-8">
                                 {t.type}{t.division ? ` · ${t.division}` : ''}
                               </div>

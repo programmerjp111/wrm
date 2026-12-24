@@ -21,11 +21,13 @@ const NO_APPROVAL_STEP_TYPES = new Set([
   'vimeo',
 ]);
 
+const { getTalentFullName } = require('../utils/talentName');
+
 const TASK_INCLUDES = [
   {
     model: Talent,
     as: 'talent',
-    attributes: ['id', 'full_name', 'email', 'agent_id', 'workflow_id'],
+    attributes: ['id', 'first_name', 'last_name', 'email', 'agent_id', 'workflow_id'],
     include: [{ model: Workflow, as: 'workflow', attributes: ['id', 'name'] }],
   },
   { model: Workflow, as: 'workflow', attributes: ['id', 'name'] },
@@ -39,7 +41,7 @@ function formatAsTask(row) {
   const meta = json.metadata || {};
   return {
     ...json,
-    talent_name: json.talent?.full_name || meta.talent_name || null,
+    talent_name: getTalentFullName(json.talent) || meta.talent_name || null,
     agent_id: json.assigned_to || null,
     agent: json.assignee || null,
     actor: meta.actor || 'talent',

@@ -3,6 +3,7 @@ import Modal from '../../components/modals/Modal';
 import Badge from '../../components/common/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { toasts } from '../../utils/toasts';
+import { talentFullName } from '../../utils/talent';
 
 export default function SubmissionReviewModal({ open, record, onClose, onReviewed }) {
   const { auth } = useAuth();
@@ -255,7 +256,7 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
           <div className="p-3 rounded border bg-light">
             <div className="d-flex justify-content-between flex-wrap gap-2">
               <div>
-                <div className="fw-bold text-dark">{record.talent?.full_name || 'Talent'}</div>
+                <div className="fw-bold text-dark">{talentFullName(record.talent, 'Talent')}</div>
                 <div className="text-muted fs-8">
                   {record.workflow?.name || record.talent?.workflow?.name || 'Workflow'}
                   {record.stage?.name ? ` · ${record.stage.name}` : ''}

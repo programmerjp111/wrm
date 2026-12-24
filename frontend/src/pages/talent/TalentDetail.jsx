@@ -6,7 +6,9 @@ import TalentRecordModal from './TalentRecordModal';
 import TalentSubmissionModal from './TalentSubmissionModal';
 import SubmissionReviewModal from './SubmissionReviewModal';
 import ShootDetailsModal from './ShootDetailsModal';
+import AdminActionModal from './AdminActionModal';
 import { toasts } from '../../utils/toasts';
+import { talentFullName } from '../../utils/talent';
 import { roster, talentDetail, optionalStages } from '../../mock/talent';
 
 const TABS = [
@@ -47,24 +49,21 @@ function formatDate(val) {
 function buildFormState(dbTalent, fallback) {
   if (dbTalent) {
     return {
-      full_name: dbTalent.full_name || '',
-      preferred_name: dbTalent.preferred_name || '',
-      dob: dbTalent.dob || '',
+      first_name: dbTalent.first_name || '',
+      last_name: dbTalent.last_name || '',
       email: dbTalent.email || '',
-      phone: dbTalent.phone || '',
-      guardian_name: dbTalent.guardian_name || '',
-      address: dbTalent.address || '',
+      phone_number: dbTalent.phone_number || '',
+      cc_email: dbTalent.cc_email || '',
       instagram: dbTalent.instagram || '',
-      emergency_contact_name: dbTalent.emergency_contact_name || '',
-      height: dbTalent.height || '',
-      bust: dbTalent.bust || '',
-      waist: dbTalent.waist || '',
-      hips: dbTalent.hips || '',
-      hair: dbTalent.hair || '',
-      eyes: dbTalent.eyes || '',
+      tiktok: dbTalent.tiktok || '',
+      guardian_first_name: dbTalent.guardian_first_name || '',
+      guardian_last_name: dbTalent.guardian_last_name || '',
+      guardian_phone: dbTalent.guardian_phone || '',
       type: dbTalent.type || 'Model',
       division: dbTalent.division || '',
       location: dbTalent.location || 'In town',
+      talent_code: dbTalent.talent_code || '',
+      optional_id: dbTalent.optional_id || '',
       agent_id: (dbTalent.current_stage_agent?.id || dbTalent.current_stage?.agent_id || dbTalent.agent_id)
         ? String(dbTalent.current_stage_agent?.id || dbTalent.current_stage?.agent_id || dbTalent.agent_id)
         : '',
@@ -78,29 +77,33 @@ function buildFormState(dbTalent, fallback) {
   }
 
   const pd = Object.fromEntries(talentDetail.personalDetails);
-  const ms = Object.fromEntries(talentDetail.measurements);
+  const nameParts = String(fallback?.name || pd['Full name'] || '').trim().split(/\s+/);
+  const first = nameParts.shift() || '';
+  const last = nameParts.join(' ');
+  const guardianParts = String(pd['Guardian'] || '').trim().split(/\s+/);
+  const guardianFirst = guardianParts.shift() || '';
+  const guardianLast = guardianParts.join(' ');
   return {
-    full_name: fallback?.name || pd['Full name'] || '',
-    preferred_name: pd['Preferred name'] || '',
-    dob: pd['Date of birth'] || '',
+    first_name: first,
+    last_name: last,
     email: pd['Email'] || '',
-    phone: pd['Phone'] || '',
-    guardian_name: pd['Guardian'] || '',
-    address: pd['Address'] || '',
+    phone_number: pd['Phone'] || '',
+    cc_email: '',
     instagram: pd['Instagram'] || '',
-    emergency_contact_name: pd['Emergency contact'] || '',
-    height: ms['Height'] || '',
-    bust: ms['Bust'] || '',
-    waist: ms['Waist'] || '',
-    hips: ms['Hips'] || '',
-    hair: ms['Hair'] || '',
-    eyes: ms['Eyes'] || '',
+    tiktok: '',
+    guardian_first_name: guardianFirst,
+    guardian_last_name: guardianLast,
+    guardian_phone: '',
     type: fallback?.type || talentDetail.agency.type,
     division: fallback?.division || talentDetail.agency.division,
     location: talentDetail.agency.location,
+    talent_code: '',
+    optional_id: '',
     agent_id: '',
     assignedAgentName: fallback?.agent || talentDetail.agency.assignedAgent,
     workflowName: talentDetail.agency.workflow,
+    assigned_options: {},
+    optional_stages: [],
   };
 }
 
@@ -125,6 +128,7 @@ export default function TalentDetail() {
   const [submissionRecord, setSubmissionRecord] = useState(null);
   const [reviewRecord, setReviewRecord] = useState(null);
   const [shootRecord, setShootRecord] = useState(null);
+  const [adminActionRecord, setAdminActionRecord] = useState(null);
   const [inProgressOpen, setInProgressOpen] = useState(true);
   const [completedOpen, setCompletedOpen] = useState(false);
 
@@ -222,8 +226,8 @@ export default function TalentDetail() {
       setEditing(false);
       return;
     }
-    if (!form.full_name.trim()) {
-      toasts.talent.error('Full name is required.');
+    if (!form.first_name.trim()) {
+      toasts.talent.error('First name is required.');
       return;
     }
 
@@ -233,20 +237,15 @@ export default function TalentDetail() {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          full_name: form.full_name.trim(),
-          preferred_name: form.preferred_name.trim() || null,
-          dob: form.dob || null,
-          phone: form.phone || null,
-          guardian_name: form.guardian_name || null,
-          address: form.address || null,
+          first_name: form.first_name.trim(),
+          last_name: form.last_name.trim(),
+          phone_number: form.phone_number || null,
+          cc_email: form.cc_email || null,
           instagram: form.instagram || null,
-          emergency_contact_name: form.emergency_contact_name || null,
-          height: form.height || null,
-          bust: form.bust || null,
-          waist: form.waist || null,
-          hips: form.hips || null,
-          hair: form.hair || null,
-          eyes: form.eyes || null,
+          tiktok: form.tiktok || null,
+          guardian_first_name: form.guardian_first_name || null,
+          guardian_last_name: form.guardian_last_name || null,
+          guardian_phone: form.guardian_phone || null,
           division: form.division || null,
           location: form.location || 'In town',
           agent_id: form.agent_id ? Number(form.agent_id) : null,
@@ -261,7 +260,7 @@ export default function TalentDetail() {
       setForm(buildFormState(data, fallback));
       setEditing(false);
       fetchRecords(dbTalent.id);
-      toasts.talent.saved(true, data.full_name);
+      toasts.talent.saved(true, talentFullName(data));
     } catch (err) {
       toasts.talent.error(err.message);
     } finally {
@@ -395,12 +394,12 @@ export default function TalentDetail() {
     [records]
   );
 
-  const displayName = dbTalent ? dbTalent.full_name : fallback.name;
+  const displayName = dbTalent ? talentFullName(dbTalent) : fallback.name;
   const displayType = dbTalent ? dbTalent.type : fallback.type;
   const displayDivision = dbTalent ? (dbTalent.division || '—') : fallback.division;
   const displayWorkflow = dbTalent ? (dbTalent.workflow?.name || 'No workflow') : talentDetail.workflow;
   const displaySigned = dbTalent
-    ? (dbTalent.signed_at ? `Signed ${dbTalent.signed_at}` : `Status: ${dbTalent.status || 'invited'}`)
+    ? (dbTalent.talent_code ? `Talent code: ${dbTalent.talent_code}` : `Talent ID: ${dbTalent.id}`)
     : talentDetail.signed;
 
   const progressView = progress || {
@@ -413,24 +412,16 @@ export default function TalentDetail() {
   };
 
   const personalFields = [
-    { key: 'full_name', label: 'Full name', type: 'text' },
-    { key: 'preferred_name', label: 'Preferred name', type: 'text' },
-    { key: 'dob', label: 'Date of birth', type: dbTalent ? 'date' : 'text' },
+    { key: 'first_name', label: 'First name', type: 'text' },
+    { key: 'last_name', label: 'Last name', type: 'text' },
     { key: 'email', label: 'Email', type: 'email', locked: true },
-    { key: 'phone', label: 'Phone', type: 'text' },
-    { key: 'guardian_name', label: 'Guardian', type: 'text' },
-    { key: 'address', label: 'Address', type: 'text' },
+    { key: 'phone_number', label: 'Phone number', type: 'text' },
     { key: 'instagram', label: 'Instagram', type: 'text' },
-    { key: 'emergency_contact_name', label: 'Emergency contact', type: 'text' },
-  ];
-
-  const measurementFields = [
-    { key: 'height', label: 'Height' },
-    { key: 'bust', label: 'Bust' },
-    { key: 'waist', label: 'Waist' },
-    { key: 'hips', label: 'Hips' },
-    { key: 'hair', label: 'Hair' },
-    { key: 'eyes', label: 'Eyes' },
+    { key: 'tiktok', label: 'TikTok', type: 'text' },
+    { key: 'cc_email', label: 'CC email (parent/guardian)', type: 'email' },
+    { key: 'guardian_first_name', label: 'Guardian first name', type: 'text' },
+    { key: 'guardian_last_name', label: 'Guardian last name', type: 'text' },
+    { key: 'guardian_phone', label: 'Guardian phone', type: 'text' },
   ];
 
   return (
@@ -672,20 +663,15 @@ export default function TalentDetail() {
 
           <div className="col-lg-4">
             <div className="card mb-4">
-              <div className="card-header"><h3 className="card-title fw-bold">Measurements</h3></div>
-              <div className="card-body">
-                <div className="row g-4">
-                  {measurementFields.map((f) => (
-                    <div className="col-6" key={f.key}>
-                      <label className="form-label text-muted fs-8 mb-1">{f.label}</label>
-                      <input
-                        className="form-control form-control-sm"
-                        value={form[f.key] || ''}
-                        onChange={(e) => updateField(f.key, e.target.value)}
-                        disabled={!editing}
-                      />
-                    </div>
-                  ))}
+              <div className="card-header"><h3 className="card-title fw-bold">Profile</h3></div>
+              <div className="card-body d-flex flex-column gap-2">
+                <div className="d-flex justify-content-between">
+                  <span className="text-muted fs-7">Talent code</span>
+                  <span className="fw-bold">{form.talent_code || '—'}</span>
+                </div>
+                <div className="d-flex justify-content-between">
+                  <span className="text-muted fs-7">Linked parent login ID</span>
+                  <span className="fw-bold">{form.optional_id || '—'}</span>
                 </div>
               </div>
             </div>
@@ -770,12 +756,52 @@ export default function TalentDetail() {
 
               const renderActionRow = (w) => {
                 const stepType = w.step_type || w.step?.type || w.metadata?.step_type;
+                const stepActor = w.step?.actor || w.metadata?.actor || (['agent_approval', 'mark_attendance', 'assign_agent'].includes(stepType) ? 'agent' : 'talent');
+                const stepSettings = w.metadata?.settings || w.step?.settings || {};
                 const isAgentApproval = stepType === 'agent_approval';
+                const isAgentOwned = stepActor === 'agent' || isAgentApproval;
+                const isProvideAccess = stepType === 'provide_access';
+                const isViewResources = stepType === 'view_resources';
+                const isAssignAgentStep = stepType === 'assign_agent';
+                const isMarkAttendance = stepType === 'mark_attendance';
+                const isOpen = w.approval_status !== 'approved' && w.approval_status !== 'not_required' && w.status !== 'completed';
+                const accessFields = Array.isArray(w.submission_data?.accessFields) ? w.submission_data.accessFields : [];
+                const hasAccessValues = accessFields.some((f) => String(f?.value || '').trim() !== '');
+                const adminAttachments = Array.isArray(w.metadata?.attachments) ? w.metadata.attachments : [];
                 const stageHasAgentApproval = workflowActions.some(
                   (other) =>
+                    other.id !== w.id &&
                     (other.step_type || other.step?.type || other.metadata?.step_type) === 'agent_approval' &&
                     other.stage_id &&
                     other.stage_id === w.stage_id
+                );
+                const stepMetaOf = (rec) => ({
+                  type: rec.step_type || rec.step?.type || rec.metadata?.step_type || null,
+                  optionId: rec.step?.option_id ?? rec.metadata?.option_id ?? null,
+                  groupName: rec.step?.group_name ?? rec.metadata?.group_name ?? null,
+                  sortOrder: rec.step?.sort_order ?? 0,
+                  stepId: Number(rec.step_id ?? rec.step?.id ?? rec.id),
+                });
+                const myStepMeta = stepMetaOf(w);
+                const nextWorkflowAction = !isAgentApproval && w.stage_id
+                  ? workflowActions
+                      .filter((other) => {
+                        if (other.id === w.id) return false;
+                        if (Number(other.stage_id) !== Number(w.stage_id)) return false;
+                        const m = stepMetaOf(other);
+                        if (myStepMeta.optionId && m.optionId && Number(myStepMeta.optionId) !== Number(m.optionId)) return false;
+                        if ((myStepMeta.groupName || null) !== (m.groupName || null)) return false;
+                        return m.sortOrder > myStepMeta.sortOrder
+                          || (m.sortOrder === myStepMeta.sortOrder && m.stepId > myStepMeta.stepId);
+                      })
+                      .sort((a, b) => {
+                        const ma = stepMetaOf(a);
+                        const mb = stepMetaOf(b);
+                        return (ma.sortOrder - mb.sortOrder) || (ma.stepId - mb.stepId);
+                      })[0] || null
+                  : null;
+                const delegatedToApprovalStep = Boolean(
+                  !isAgentApproval && nextWorkflowAction && stepMetaOf(nextWorkflowAction).type === 'agent_approval'
                 );
                 const siblingSubmission = isAgentApproval
                   ? workflowActions.find(
@@ -786,30 +812,48 @@ export default function TalentDetail() {
                         ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(other.submission_status)
                     )
                   : null;
-                const isNoApproval = w.approval_status === 'not_required' || w.metadata?.settings?.needsAgentApproval === false;
+                const isNoApproval = w.approval_status === 'not_required' || stepSettings.needsAgentApproval === false || stepSettings.requireAgentApproval === false;
                 const isAgentCompleted = isAgentApproval && (w.approval_status === 'approved' || w.status === 'completed');
                 const isAgentReady = isAgentApproval && !isAgentCompleted && siblingSubmission && ['submitted', 'pending_approval', 'resubmitted'].includes(siblingSubmission.submission_status);
                 const needsAgentReview = isAgentApproval
-                  ? isAgentReady
-                  : (!stageHasAgentApproval && !isNoApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(w.submission_status));
-                const canViewOnly = !isAgentApproval && isNoApproval && ['submitted', 'approved'].includes(w.submission_status);
+                  ? (isOpen && (isAgentReady || !stageHasAgentApproval))
+                  : (!isAgentOwned && !delegatedToApprovalStep && !isNoApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(w.submission_status));
+                const needsAdminInfo = isProvideAccess && isOpen && !stepSettings.assignValuesNow && !hasAccessValues && !w.metadata?.access_provided_at;
+                const needsAdminUpload = isViewResources && stepActor !== 'agent' && isOpen && stepSettings.uploadFilesNow !== true && adminAttachments.length === 0 && !w.metadata?.admin_uploaded_at;
+                const needsAgentStepAction = isAgentOwned && isOpen && !needsAgentReview && !isAgentReady;
+                const canViewOnly = !isAgentOwned && isNoApproval && ['submitted', 'approved'].includes(w.submission_status);
                 const stageNameLower = String(w.stage?.name || w.metadata?.stage_name || '').toLowerCase();
                 const isShootAction = /testing|images pending|shoot/.test(stageNameLower) || /shoot|photographer/.test(String(w.title || '').toLowerCase());
+                const openAdminAction = (actionType) => {
+                  setAdminActionRecord({
+                    ...w,
+                    step_type: stepType,
+                    step: { id: w.step_id, type: stepType, actor: stepActor, settings: stepSettings },
+                    settings: stepSettings,
+                    talent: dbTalent,
+                    talent_id: dbTalent?.id || w.talent_id,
+                    action_type: actionType,
+                  });
+                };
                 return (
                   <tr key={w.id}>
                     <td>
                       <div className="fw-semibold text-dark">{w.title}</div>
-                      {isAgentApproval && (
+                      {(isAgentApproval || isAgentOwned) && (
                         <div className="mt-1">
-                          {isAgentCompleted ? (
+                          {isAgentCompleted || (!isOpen && isAgentOwned) ? (
                             <Badge tone="success">Completed</Badge>
-                          ) : isAgentReady ? (
+                          ) : isAgentApproval && isAgentReady ? (
                             <Badge tone="warning">Ready to Approve</Badge>
+                          ) : isAgentOwned ? (
+                            <Badge tone="warning">Action Required</Badge>
                           ) : (
                             <Badge tone="secondary">Waiting for Talent Submission</Badge>
                           )}
                         </div>
                       )}
+                      {needsAdminInfo && <div className="text-warning fs-8">Waiting for agency to provide details</div>}
+                      {needsAdminUpload && <div className="text-warning fs-8">Waiting for agency to upload documents</div>}
                       {w.rejection_reason && (w.submission_status === 'rejected' || w.approval_status === 'rejected') && (
                         <div className="text-danger fs-8">Rejected: {w.rejection_reason}</div>
                       )}
@@ -830,7 +874,52 @@ export default function TalentDetail() {
                     </td>
                     <td>{formatDate(w.submitted_at)}</td>
                     <td className="text-end">
-                      <div className="d-flex justify-content-end gap-2">
+                      <div className="d-flex justify-content-end gap-2 flex-wrap">
+                        {needsAdminInfo && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-light-primary"
+                            onClick={() => openAdminAction('provide_info')}
+                          >
+                            Provide Info
+                          </button>
+                        )}
+                        {needsAdminUpload && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-light-primary"
+                            onClick={() => openAdminAction('upload_document')}
+                          >
+                            Upload Document
+                          </button>
+                        )}
+                        {needsAgentStepAction && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-light-primary"
+                            onClick={() => openAdminAction(
+                              isMarkAttendance ? 'mark_attendance'
+                                : isAssignAgentStep ? 'assign_agent'
+                                : isViewResources ? 'upload_document'
+                                : 'complete_agent_step'
+                            )}
+                          >
+                            {isMarkAttendance ? 'Mark Attendance'
+                              : isAssignAgentStep ? 'Assign / Complete'
+                              : isAgentApproval ? 'Review & Approve'
+                              : w.admin_action_label
+                                || 'Mark Complete'}
+                          </button>
+                        )}
+                        {isProvideAccess && isOpen && !needsAdminInfo && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-light"
+                            onClick={() => openAdminAction('provide_info')}
+                          >
+                            Edit Info
+                          </button>
+                        )}
                         {isShootAction && (
                           <button
                             type="button"
@@ -863,8 +952,8 @@ export default function TalentDetail() {
                           >
                             View
                           </button>
-                        ) : !isShootAction ? (
-                          <span className="text-muted fs-8">{isAgentCompleted ? 'Completed' : isAgentApproval ? 'Waiting' : '—'}</span>
+                        ) : !needsAdminInfo && !needsAdminUpload && !needsAgentStepAction && !isProvideAccess && !isShootAction && !isAgentOwned ? (
+                          <span className="text-muted fs-8">{isAgentCompleted ? 'Completed' : '—'}</span>
                         ) : null}
                       </div>
                     </td>
@@ -1374,6 +1463,15 @@ export default function TalentDetail() {
         record={shootRecord}
         talentId={dbTalent?.id}
         onClose={() => setShootRecord(null)}
+        onSaved={() => dbTalent && fetchRecords(dbTalent.id)}
+      />
+
+      <AdminActionModal
+        open={!!adminActionRecord}
+        record={adminActionRecord}
+        talentId={dbTalent?.id || adminActionRecord?.talent_id}
+        actionType={adminActionRecord?.action_type || null}
+        onClose={() => setAdminActionRecord(null)}
         onSaved={() => dbTalent && fetchRecords(dbTalent.id)}
       />
     </div>

@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const sequelize = require('../config/database');
 const Talent = require('../models/Talent');
+const TalentLogin = require('../models/TalentLogin');
 const TalentRecord = require('../models/TalentRecord');
 const TalentRecordAudit = require('../models/TalentRecordAudit');
 const Device = require('../models/Device');
@@ -21,8 +22,73 @@ const {
 } = require('../utils/talentRecordService');
 const { generateRandomPassword, sendTemplatedEmail } = require('../utils/mailer');
 const { encodeTalentRef, resolveTalentId, resolveParamId } = require('../utils/idCrypto');
+const {
+  generateUniqueTalentCode,
+  resolveNameParts,
+  splitFullName,
+  createTalentLogin,
+  syncTalentLogin,
+  findTalentLoginByEmail,
+} = require('../utils/talentLoginService');
 
 router.param('id', resolveParamId('id', resolveTalentId, 'talent reference'));
+
+function normalizeOptionalEmail(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const cleaned = String(value).trim().toLowerCase();
+  return cleaned || null;
+}
+
+function normalizeNullableString(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const cleaned = String(value).trim();
+  return cleaned || null;
+}
+
+function parseOptionalId(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) return NaN;
+  return parsed;
+}
+
+async function validateOptionalId(optionalId, selfLoginId, transaction) {
+  if (optionalId === null || optionalId === undefined) return { login: null };
+  if (Number.isNaN(optionalId)) {
+    return { error: 'optional_id must be a valid talent login id.' };
+  }
+  if (selfLoginId && Number(optionalId) === Number(selfLoginId)) {
+    return { error: 'A talent profile cannot be linked to itself.' };
+  }
+  const login = await TalentLogin.findByPk(optionalId, {
+    attributes: ['id', 'email'],
+    transaction,
+  });
+  if (!login) {
+    return { error: 'Linked parent talent account not found.' };
+  }
+  return { login };
+}
+
+function resolveGuardianParts(body) {
+  if (body.guardian_first_name !== undefined || body.guardian_last_name !== undefined) {
+    return {
+      guardian_first_name: normalizeNullableString(body.guardian_first_name),
+      guardian_last_name: normalizeNullableString(body.guardian_last_name),
+    };
+  }
+  if (body.guardian_name !== undefined) {
+    const parts = splitFullName(body.guardian_name);
+    return {
+      guardian_first_name: parts.first_name || null,
+      guardian_last_name: parts.last_name || null,
+    };
+  }
+  return {};
+}
 
 const talentInclude = [
   { model: User, as: 'agent', attributes: ['id', 'first_name', 'last_name', 'email'] },
@@ -88,9 +154,6 @@ router.get('/', async (req, res) => {
     if (req.query.type && req.query.type !== 'All types') {
       where.type = req.query.type;
     }
-    if (req.query.status) {
-      where.status = req.query.status;
-    }
 
     const rows = await Talent.findAll({
       where,
@@ -131,61 +194,62 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
   const t = await sequelize.transaction();
   try {
-    const {
-      full_name,
-      preferred_name,
-      email,
-      phone,
-      dob,
-      address,
-      instagram,
-      tiktok,
-      guardian_name,
-      guardian_email,
-      guardian_phone,
-      emergency_contact_name,
-      emergency_contact_phone,
-      type,
-      division,
-      location,
-      agent_id,
-      workflow_id,
-      current_phase_id,
-      current_stage_id,
-      optional_stages,
-      assigned_options,
-      signed_at,
-      status,
-      height,
-      bust,
-      waist,
-      hips,
-      hair,
-      eyes,
-    } = req.body;
+    const body = req.body || {};
+    const nameParts = resolveNameParts(body);
+    const cleanFirstName = String(nameParts.first_name || '').trim();
+    const cleanLastName = String(nameParts.last_name || '').trim();
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
 
-    const cleanName = String(full_name || '').trim();
-    const cleanEmail = String(email || '').trim().toLowerCase();
-
-    if (!cleanName) {
+    if (!cleanFirstName) {
       await t.rollback();
-      return res.status(400).json({ message: 'Full name is required.' });
+      return res.status(400).json({ message: 'First name is required.' });
     }
     if (!cleanEmail) {
       await t.rollback();
       return res.status(400).json({ message: 'Email is required.' });
     }
 
-    const existing = await Talent.findOne({ where: { email: cleanEmail }, transaction: t });
-    if (existing) {
+    const [existingTalent, existingLogin] = await Promise.all([
+      Talent.findOne({ where: { email: cleanEmail }, transaction: t }),
+      TalentLogin.findOne({ where: { email: cleanEmail }, transaction: t }),
+    ]);
+    if (existingTalent || existingLogin) {
       await t.rollback();
       return res.status(409).json({ message: 'A talent profile with this email already exists.' });
     }
 
+    const rawCcEmail = body.cc_email !== undefined ? body.cc_email : body.guardian_email;
+    const cleanCcEmail = normalizeOptionalEmail(rawCcEmail) || null;
+    let resolvedOptionalId = null;
+    let resolvedCcEmail = null;
+
+    if (cleanCcEmail) {
+      if (cleanCcEmail === cleanEmail) {
+        await t.rollback();
+        return res.status(400).json({ message: 'CC email cannot be the same as the talent email.' });
+      }
+      const ccLogin = await findTalentLoginByEmail(cleanCcEmail, { transaction: t });
+      if (!ccLogin) {
+        await t.rollback();
+        return res.status(400).json({ message: 'No talent account found for this CC email.' });
+      }
+      resolvedCcEmail = cleanCcEmail;
+      resolvedOptionalId = Number(ccLogin.id);
+    } else if (body.optional_id !== undefined && body.optional_id !== null && body.optional_id !== '') {
+      const parsedOptionalId = parseOptionalId(body.optional_id);
+      const optionalCheck = await validateOptionalId(parsedOptionalId, null, t);
+      if (optionalCheck.error) {
+        await t.rollback();
+        return res.status(400).json({ message: optionalCheck.error });
+      }
+      resolvedOptionalId = parsedOptionalId;
+      if (optionalCheck.login?.email) resolvedCcEmail = optionalCheck.login.email;
+    }
+
     // Default current_phase_id and current_stage_id to the first phase/stage of the workflow if omitted
-    let resolvedPhaseId = current_phase_id ? Number(current_phase_id) : null;
-    let resolvedStageId = current_stage_id ? Number(current_stage_id) : null;
-    const resolvedWorkflowId = workflow_id ? Number(workflow_id) : null;
+    let resolvedPhaseId = body.current_phase_id ? Number(body.current_phase_id) : null;
+    let resolvedStageId = body.current_stage_id ? Number(body.current_stage_id) : null;
+    const resolvedWorkflowId = body.workflow_id ? Number(body.workflow_id) : null;
 
     if (resolvedWorkflowId && !resolvedPhaseId) {
       const firstPhase = await Phase.findOne({
@@ -206,48 +270,50 @@ router.post('/', async (req, res) => {
       }
     }
 
-     const isDevTestAccount =
+    const isDevTestAccount =
       cleanEmail === 'developer1110@yopmail.com' || cleanEmail === 'developer1110@yopmail';
     const plainPassword = isDevTestAccount
       ? 'developer@123'
-      : req.body.password
-        ? String(req.body.password)
+      : body.password
+        ? String(body.password)
         : generateRandomPassword(10);
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
+    const talentCode = await generateUniqueTalentCode(t);
+    const guardianParts = resolveGuardianParts(body);
+
+    const login = await createTalentLogin({
+      email: cleanEmail,
+      passwordHash: hashedPassword,
+      isActive: true,
+      isPasswordUpdated: false,
+      transaction: t,
+    });
 
     const created = await Talent.create(
       {
-        full_name: cleanName,
-        preferred_name: preferred_name ? String(preferred_name).trim() : null,
+        talent_code: talentCode,
+        login_id: login.id,
         email: cleanEmail,
-        password: hashedPassword,
-        phone: phone || null,
-        dob: dob || null,
-        address: address || null,
-        instagram: instagram || null,
-        tiktok: tiktok || null,
-        guardian_name: guardian_name || null,
-        guardian_email: guardian_email || null,
-        guardian_phone: guardian_phone || null,
-        emergency_contact_name: emergency_contact_name || null,
-        emergency_contact_phone: emergency_contact_phone || null,
-        type: type || 'Model',
-        division: division || null,
-        location: location || 'In town',
-        agent_id: agent_id ? Number(agent_id) : null,
+        cc_email: resolvedCcEmail,
+        optional_id: resolvedOptionalId,
+        first_name: cleanFirstName,
+        last_name: cleanLastName,
+        profile_photo: body.profile_photo || null,
+        phone_number: normalizeNullableString(body.phone_number ?? body.phone),
+        instagram: normalizeNullableString(body.instagram),
+        tiktok: normalizeNullableString(body.tiktok),
+        guardian_first_name: guardianParts.guardian_first_name ?? null,
+        guardian_last_name: guardianParts.guardian_last_name ?? null,
+        guardian_phone: normalizeNullableString(body.guardian_phone),
+        type: body.type || 'Model',
+        division: normalizeNullableString(body.division),
+        location: body.location || 'In town',
+        agent_id: body.agent_id ? Number(body.agent_id) : null,
         workflow_id: resolvedWorkflowId,
         current_phase_id: resolvedPhaseId,
         current_stage_id: resolvedStageId,
-        optional_stages: Array.isArray(optional_stages) ? optional_stages : null,
-        assigned_options: assigned_options || null,
-        signed_at: signed_at || null,
-        status: status || 'invited',
-        height: height || null,
-        bust: bust || null,
-        waist: waist || null,
-        hips: hips || null,
-        hair: hair || null,
-        eyes: eyes || null,
+        optional_stages: Array.isArray(body.optional_stages) ? body.optional_stages : null,
+        assigned_options: body.assigned_options || null,
       },
       { transaction: t }
     );
@@ -255,13 +321,13 @@ router.post('/', async (req, res) => {
     await initializeTalentRecords(created, { transaction: t });
     await t.commit();
 
-    const firstName = cleanName.split(/\s+/)[0] || cleanName;
+    const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
     const mailResult = await sendTemplatedEmail({
       to: cleanEmail,
       templateTitle: 'Welcome Talent Account',
       variables: {
-        fullName: cleanName,
-        firstName,
+        fullName,
+        firstName: cleanFirstName,
         email: cleanEmail,
         password: plainPassword,
         type: created.type,
@@ -280,11 +346,12 @@ router.post('/', async (req, res) => {
     });
 
     const full = await Talent.findByPk(created.id, { include: talentInclude });
-    const fullJson = full.toJSON();
-    delete fullJson.password;
-    res.status(201).json({ ...fullJson, ref_id: encodeTalentRef(created.id), email_sent: mailResult.sent });
+    res.status(201).json({ ...full.toJSON(), ref_id: encodeTalentRef(created.id), email_sent: mailResult.sent });
   } catch (err) {
     await t.rollback();
+    if (err?.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ message: 'A talent profile or login with this email already exists.' });
+    }
     console.error('POST /api/talents error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -296,21 +363,123 @@ router.put('/:id', async (req, res) => {
     const row = await Talent.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Talent not found' });
 
-    if (req.body.email) {
-      const cleanEmail = String(req.body.email).trim().toLowerCase();
-      const dup = await Talent.findOne({
-        where: { email: cleanEmail, id: { [Op.ne]: row.id } },
-      });
-      if (dup) {
+    const body = req.body || {};
+    const updates = {};
+
+    if (body.first_name !== undefined || body.last_name !== undefined || body.full_name !== undefined) {
+      const parts = resolveNameParts(body);
+      if (body.first_name !== undefined || body.full_name !== undefined) {
+        const first = String(parts.first_name || '').trim();
+        if (!first) return res.status(400).json({ message: 'First name is required.' });
+        updates.first_name = first;
+      }
+      if (body.last_name !== undefined || body.full_name !== undefined) {
+        updates.last_name = String(parts.last_name || '').trim();
+      }
+    }
+
+    if (body.email !== undefined) {
+      const cleanEmail = String(body.email || '').trim().toLowerCase();
+      if (!cleanEmail) return res.status(400).json({ message: 'Email is required.' });
+      const [dupTalent, dupLogin] = await Promise.all([
+        Talent.findOne({ where: { email: cleanEmail, id: { [Op.ne]: row.id } } }),
+        TalentLogin.findOne({
+          where: {
+            email: cleanEmail,
+            ...(row.login_id ? { id: { [Op.ne]: row.login_id } } : {}),
+          },
+        }),
+      ]);
+      if (dupTalent || dupLogin) {
         return res.status(409).json({ message: 'A talent profile with this email already exists.' });
       }
-      req.body.email = cleanEmail;
+      updates.email = cleanEmail;
+    }
+
+    if (body.cc_email !== undefined || body.guardian_email !== undefined) {
+      const cleanCcEmail = normalizeOptionalEmail(
+        body.cc_email !== undefined ? body.cc_email : body.guardian_email
+      );
+      if (cleanCcEmail) {
+        const ccLogin = await findTalentLoginByEmail(cleanCcEmail, { excludeLoginId: row.login_id });
+        if (!ccLogin) {
+          return res.status(400).json({ message: 'No talent account found for this CC email.' });
+        }
+        if (ccLogin.is_self) {
+          return res.status(400).json({ message: 'CC email cannot be the same as this talent login email.' });
+        }
+        updates.cc_email = cleanCcEmail;
+        updates.optional_id = Number(ccLogin.id);
+      } else {
+        updates.cc_email = null;
+        if (body.optional_id === undefined) updates.optional_id = null;
+      }
+    }
+
+    if (body.optional_id !== undefined) {
+      const parsedOptionalId = parseOptionalId(body.optional_id);
+      const optionalCheck = await validateOptionalId(parsedOptionalId, row.login_id);
+      if (optionalCheck.error) {
+        return res.status(400).json({ message: optionalCheck.error });
+      }
+      updates.optional_id = parsedOptionalId;
+      if (parsedOptionalId === null) {
+        if (body.cc_email === undefined && body.guardian_email === undefined) updates.cc_email = null;
+      } else if (body.cc_email === undefined && body.guardian_email === undefined && optionalCheck.login?.email) {
+        updates.cc_email = optionalCheck.login.email;
+      }
+    }
+
+    if (body.phone_number !== undefined || body.phone !== undefined) {
+      updates.phone_number = normalizeNullableString(body.phone_number ?? body.phone);
+    }
+
+    if (body.instagram !== undefined) updates.instagram = normalizeNullableString(body.instagram);
+    if (body.tiktok !== undefined) updates.tiktok = normalizeNullableString(body.tiktok);
+
+    if (body.guardian_first_name !== undefined || body.guardian_last_name !== undefined || body.guardian_name !== undefined) {
+      Object.assign(updates, resolveGuardianParts(body));
+    }
+    if (body.guardian_phone !== undefined) {
+      updates.guardian_phone = normalizeNullableString(body.guardian_phone);
+    }
+
+    if (body.profile_photo !== undefined) updates.profile_photo = body.profile_photo || null;
+    if (body.type !== undefined) updates.type = body.type;
+    if (body.division !== undefined) updates.division = normalizeNullableString(body.division);
+    if (body.location !== undefined) updates.location = body.location;
+    if (body.agent_id !== undefined) updates.agent_id = body.agent_id ? Number(body.agent_id) : null;
+    if (body.workflow_id !== undefined) updates.workflow_id = body.workflow_id ? Number(body.workflow_id) : null;
+    if (body.current_phase_id !== undefined) {
+      updates.current_phase_id = body.current_phase_id ? Number(body.current_phase_id) : null;
+    }
+    if (body.current_stage_id !== undefined) {
+      updates.current_stage_id = body.current_stage_id ? Number(body.current_stage_id) : null;
+    }
+    if (body.optional_stages !== undefined) {
+      updates.optional_stages = Array.isArray(body.optional_stages) ? body.optional_stages : null;
+    }
+    if (body.assigned_options !== undefined) updates.assigned_options = body.assigned_options || null;
+
+    let passwordHash;
+    let passwordChanged = false;
+    if (body.password !== undefined) {
+      const rawPassword = String(body.password || '');
+      if (rawPassword.trim()) {
+        passwordHash = await bcrypt.hash(rawPassword, 10);
+        passwordChanged = true;
+      }
     }
 
     const prevOptions = row.assigned_options || {};
-    await row.update(req.body);
+    await row.update(updates);
+    await syncTalentLogin(row, {
+      passwordHash,
+      passwordChanged,
+      email: updates.email,
+    });
 
-    if (req.body.assigned_options && typeof req.body.assigned_options === 'object') {
+    if (body.assigned_options && typeof body.assigned_options === 'object') {
       const nextOptions = row.assigned_options || {};
       const changedStageIds = Object.keys(nextOptions).filter(
         (k) => JSON.stringify(prevOptions[k] ?? null) !== JSON.stringify(nextOptions[k] ?? null) && !Number.isNaN(Number(k))
@@ -334,6 +503,9 @@ router.put('/:id', async (req, res) => {
     const full = await Talent.findByPk(row.id, { include: talentInclude });
     res.json({ ...full.toJSON(), ref_id: encodeTalentRef(row.id) });
   } catch (err) {
+    if (err?.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ message: 'A talent profile or login with this email already exists.' });
+    }
     console.error('PUT /api/talents/:id error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -350,6 +522,7 @@ router.delete('/:id', async (req, res) => {
     }
 
     const talentId = row.id;
+    const loginId = row.login_id;
 
     // 1. Delete audit trail and all talent records (including soft-deleted ones)
     await TalentRecordAudit.destroy({ where: { talent_id: talentId }, transaction: t });
@@ -372,9 +545,20 @@ router.delete('/:id', async (req, res) => {
     // 4. Delete the talent profile itself
     await row.destroy({ transaction: t });
 
+    // 5. Delete the linked login row if no other talent uses it
+    if (loginId) {
+      const otherUsers = await Talent.count({
+        where: { login_id: loginId },
+        transaction: t,
+      });
+      if (otherUsers === 0) {
+        await TalentLogin.destroy({ where: { id: loginId }, transaction: t });
+      }
+    }
+
     await t.commit();
 
-    // 5. Remove uploaded talent files from disk (best effort after commit)
+    // 6. Remove uploaded talent files from disk (best effort after commit)
     const uploadDir = path.join(__dirname, '../storage/app/public/talents', String(talentId));
     try {
       fs.rmSync(uploadDir, { recursive: true, force: true });

@@ -4,9 +4,10 @@ import { newTalentDivisions, optionalStages } from '../../mock/talent';
 import { toasts } from '../../utils/toasts';
 
 const initialForm = {
-  fullName: '',
+  firstName: '',
+  lastName: '',
   email: '',
-  dob: '',
+  ccEmail: '',
   type: 'Model',
   division: newTalentDivisions[0],
   location: 'In town',
@@ -90,28 +91,14 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
 
   useEffect(() => {
     if (!stageOptions.length) return;
-    let isMinor = false;
-    if (form.dob) {
-      const birth = new Date(form.dob);
-      if (!Number.isNaN(birth.getTime())) {
-        const today = new Date();
-        let age = today.getFullYear() - birth.getFullYear();
-        const m = today.getMonth() - birth.getMonth();
-        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age -= 1;
-        isMinor = age < 18;
-      }
-    }
     const next = {};
     for (const st of stageOptions) {
       const opts = st.options || [];
       if (!opts.length) continue;
-      const preferred = isMinor
-        ? opts.find((o) => /minor|guardian|under\s*18/i.test(o.name))
-        : opts.find((o) => /adult|18\+/i.test(o.name));
-      next[String(st.stage_id)] = [String((preferred || opts[0]).id)];
+      next[String(st.stage_id)] = [String(opts[0].id)];
     }
     setAssignedOptions(next);
-  }, [stageOptions, form.dob]);
+  }, [stageOptions]);
 
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -123,10 +110,11 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
   }
 
   async function handleCreate() {
-    const cleanName = form.fullName.trim();
+    const cleanFirst = form.firstName.trim();
+    const cleanLast = form.lastName.trim();
     const cleanEmail = form.email.trim();
-    if (!cleanName) {
-      setError('Full name is required.');
+    if (!cleanFirst) {
+      setError('First name is required.');
       return;
     }
     if (!cleanEmail) {
@@ -142,16 +130,16 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          full_name: cleanName,
+          first_name: cleanFirst,
+          last_name: cleanLast,
           email: cleanEmail,
-          dob: form.dob || null,
+          cc_email: form.ccEmail.trim() || null,
           type: form.type,
           division: form.division,
           location: form.location,
           workflow_id: form.workflowId ? Number(form.workflowId) : null,
           optional_stages: enabledOptionalStages,
           assigned_options: Object.keys(assignedOptions).length > 0 ? assignedOptions : null,
-          status: 'invited',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -159,7 +147,7 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
         throw new Error(data.message || 'Failed to create talent profile.');
       }
 
-      toasts.talent.saved(false, data.full_name);
+      toasts.talent.saved(false, `${cleanFirst} ${cleanLast}`.trim());
       if (onCreated) onCreated(data);
       onClose();
     } catch (err) {
@@ -196,12 +184,21 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
 
       <div className="row g-4 mb-4">
         <div className="col-md-6">
-          <label className="form-label fw-semibold">Full name</label>
+          <label className="form-label fw-semibold">First name</label>
           <input
             className="form-control"
-            value={form.fullName}
-            onChange={(e) => update('fullName', e.target.value)}
-            placeholder="e.g. Ava Sinclair"
+            value={form.firstName}
+            onChange={(e) => update('firstName', e.target.value)}
+            placeholder="e.g. Ava"
+          />
+        </div>
+        <div className="col-md-6">
+          <label className="form-label fw-semibold">Last name</label>
+          <input
+            className="form-control"
+            value={form.lastName}
+            onChange={(e) => update('lastName', e.target.value)}
+            placeholder="e.g. Sinclair"
           />
         </div>
         <div className="col-md-6">
@@ -215,13 +212,15 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
           />
         </div>
         <div className="col-md-6">
-          <label className="form-label fw-semibold">Date of birth</label>
+          <label className="form-label fw-semibold">CC Email <span className="text-muted fw-normal fs-8">(optional)</span></label>
           <input
-            type="date"
+            type="email"
             className="form-control"
-            value={form.dob}
-            onChange={(e) => update('dob', e.target.value)}
+            value={form.ccEmail}
+            onChange={(e) => update('ccEmail', e.target.value)}
+            placeholder="Parent / guardian account email"
           />
+          <div className="form-text fs-8">If this email belongs to an existing talent login, the profile will be linked for profile switching.</div>
         </div>
         <div className="col-md-6">
           <label className="form-label fw-semibold">Type</label>
@@ -261,12 +260,7 @@ export default function NewTalentModal({ open, onClose, onCreated }) {
         <div className="mb-4 text-muted fs-7">Loading stage options…</div>
       ) : stageOptions.length > 0 && (
         <div className="mb-4">
-          <label className="form-label fw-semibold d-block mb-2">
-            Stage Options
-            {form.dob && (
-              <span className="text-muted fw-normal fs-8 ms-2">(auto-selected from Date of birth)</span>
-            )}
-          </label>
+          <label className="form-label fw-semibold d-block mb-2">Stage Options</label>
           <div className="row g-3">
             {stageOptions.map((st) => {
               const rawSelected = assignedOptions[String(st.stage_id)];

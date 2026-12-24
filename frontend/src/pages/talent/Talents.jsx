@@ -8,6 +8,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import NewTalentModal from './NewTalentModal';
 import { talentTypes, talentPhases } from '../../mock/talent';
 import { toasts } from '../../utils/toasts';
+import { talentFullName } from '../../utils/talent';
 
 function formatTalentRow(t) {
   const phaseName = t.current_phase?.name || '';
@@ -29,7 +30,9 @@ function formatTalentRow(t) {
   return {
     id: t.id,
     ref_id: t.ref_id,
-    name: t.full_name,
+    name: talentFullName(t, ''),
+    first_name: t.first_name || '',
+    last_name: t.last_name || '',
     email: t.email,
     type: t.type,
     division: t.division || '—',
@@ -38,7 +41,6 @@ function formatTalentRow(t) {
     agent: agentName,
     agentEmail,
     updated,
-    status: t.status,
   };
 }
 

@@ -85,7 +85,6 @@ function computeTalentWorkflowSummary(talent, records, stagesForWf, stepsByStage
     const stRecs = actionByStageId.get(Number(st.id)) || [];
     const mandatory = stRecs.filter((r) => r.is_mandatory !== false && r.submission_status !== 'cancelled');
     const isDone =
-      talent.status === 'completed' ||
       (mandatory.length > 0 && mandatory.every(isProcessCompleted)) ||
       (currentIdx > idx && currentIdx >= 0);
     if (isDone) {
@@ -143,8 +142,7 @@ function computeTalentWorkflowSummary(talent, records, stagesForWf, stepsByStage
     workflowStatus = 'not_started';
   } else if (
     (totalProcesses > 0 && completedProcesses >= totalProcesses && completedSteps >= totalSteps) ||
-    (totalSteps > 0 && completedSteps >= totalSteps) ||
-    talent.status === 'completed'
+    (totalSteps > 0 && completedSteps >= totalSteps)
   ) {
     workflowStatus = 'completed';
   } else if (rejectedCount > 0) {
@@ -309,11 +307,12 @@ router.get('/', async (req, res) => {
         id: json.id,
         ref_id: encodeTalentRef(json.id),
         full_name: json.full_name,
+        first_name: json.first_name,
+        last_name: json.last_name,
         email: json.email,
         type: json.type,
         division: json.division,
         location: json.location,
-        status: json.status,
         profile_photo_url: profilePhotoUrl,
         agent: json.agent || null,
         workflow: json.workflow || null,
@@ -393,7 +392,7 @@ router.get('/:talentRef', async (req, res) => {
             status: 'all',
             baseUrl,
             talent_id: talent.id,
-            talent_name: talent.full_name,
+            talent_name: [talent.first_name, talent.last_name].filter(Boolean).join(' ').trim() || talent.full_name,
             syncTasks: false,
           })
         : Promise.resolve([]),
@@ -481,8 +480,7 @@ router.get('/:talentRef', async (req, res) => {
       workflowStatus = 'not_started';
     } else if (
       (totalProcesses > 0 && completedProcesses >= totalProcesses && completedSteps >= totalSteps) ||
-      (totalSteps > 0 && completedSteps >= totalSteps) ||
-      talent.status === 'completed'
+      (totalSteps > 0 && completedSteps >= totalSteps)
     ) {
       workflowStatus = 'completed';
     } else if (rejectedCount > 0) {

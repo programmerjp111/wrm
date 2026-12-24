@@ -36,16 +36,47 @@ const NO_APPROVAL_STEP_TYPES = new Set([
   'vimeo',
 ]);
 
+/**
+ * Return the immediate next sibling step in the same option/stage + group.
+ */
+async function findImmediateNextStep(step, { transaction = null } = {}) {
+  if (!step) return null;
+  const scopeWhere = step.option_id
+    ? { option_id: step.option_id }
+    : { stage_id: step.stage_id, option_id: null };
+  const groupSteps = await Step.findAll({
+    where: { ...scopeWhere, group_name: step.group_name ?? null },
+    attributes: ['id', 'type', 'sort_order'],
+    order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    transaction,
+  });
+  const idx = groupSteps.findIndex((s) => Number(s.id) === Number(step.id));
+  return idx >= 0 ? (groupSteps[idx + 1] || null) : null;
+}
+
 async function stepRequiresApproval(record) {
   const stepType = record?.metadata?.step_type || null;
   let stepSettings = record?.metadata?.settings || {};
   let resolvedType = stepType;
+  let sourceStep = null;
 
   if (record?.step_id) {
-    const step = await Step.findByPk(record.step_id, { attributes: ['id', 'type', 'settings'] });
+    const step = await Step.findByPk(record.step_id, {
+      attributes: ['id', 'type', 'settings', 'stage_id', 'option_id', 'group_name', 'sort_order'],
+    });
     if (step) {
+      sourceStep = step;
       if (step.settings) stepSettings = { ...stepSettings, ...step.settings };
       if (!resolvedType && step.type) resolvedType = step.type;
+    }
+  }
+
+  // When the workflow has a dedicated agent_approval step immediately after this
+  // talent step, the approval is handled there. Do not require approval twice.
+  if (sourceStep && resolvedType !== 'agent_approval') {
+    const nextStep = await findImmediateNextStep(sourceStep);
+    if (nextStep && nextStep.type === 'agent_approval') {
+      return false;
     }
   }
 
@@ -447,11 +478,42 @@ async function spawnStageWorkflowActions(talent, stageOrObj, { phaseName = null,
     const step = uniqueSteps[i];
     if (existingStepIds.has(Number(step.id))) continue;
     const stepOptionId = step.option_id ? Number(step.option_id) : null;
+    const stepSettings = step.settings && typeof step.settings === 'object' ? step.settings : {};
+    const preassignedAgentId =
+      (stepSettings.assignedAgentId && (stepSettings.assignAgentNow || step.type === 'agent_approval' || stepSettings.alsoAssignAgent))
+        ? Number(stepSettings.assignedAgentId)
+        : null;
     const stepAgentId =
+      (preassignedAgentId || null) ||
       (stepOptionId ? optionAgentById.get(stepOptionId) : null) ||
       (stageRow?.agent_id ? Number(stageRow.agent_id) : null) ||
       (talent.agent_id ? Number(talent.agent_id) : null) ||
       null;
+
+    const extraMetadata = {};
+    let initialSubmissionData = null;
+    if (step.type === 'provide_access' && stepSettings.assignValuesNow === true) {
+      const presetFields = Array.isArray(stepSettings.accessFields)
+        ? stepSettings.accessFields.map((f, idx) => ({
+            id: f.id || `f-${idx + 1}`,
+            name: String(f.name || '').trim() || `Field ${idx + 1}`,
+            type: f.type || 'text',
+            value: f.value != null ? String(f.value) : '',
+          }))
+        : [];
+      if (presetFields.length > 0) {
+        extraMetadata.accessFields = presetFields;
+        extraMetadata.access_provided_at = now.toISOString();
+        extraMetadata.access_provided_by_name = 'System';
+        extraMetadata.access_provided_role = 'system';
+        extraMetadata.access_provided_by_system = true;
+        initialSubmissionData = { accessFields: presetFields };
+      }
+    }
+    if (preassignedAgentId) {
+      extraMetadata.assigned_agent_id = preassignedAgentId;
+    }
+
     const rec = await TalentRecord.create(
       {
         talent_id: talent.id,
@@ -469,6 +531,7 @@ async function spawnStageWorkflowActions(talent, stageOrObj, { phaseName = null,
         priority: 'medium',
         assigned_to: stepAgentId,
         start_date: now,
+        submission_data: initialSubmissionData,
         metadata: {
           step_type: step.type,
           actor: step.actor,
@@ -476,6 +539,7 @@ async function spawnStageWorkflowActions(talent, stageOrObj, { phaseName = null,
           settings: step.settings || {},
           stage_name: stageTitle,
           phase_name: resolvedPhaseName,
+          ...extraMetadata,
         },
         sort_order: i + 1,
         created_by: createdBy,
@@ -593,13 +657,16 @@ async function executeStageRules(talent, stageOrObj, trigger = 'end', { actorId 
     } else if (/^Send Email\s*[—-]\s*/i.test(label)) {
       const templateTitle = label.replace(/^Send Email\s*[—-]\s*/i, '').trim();
       if (talent.email) {
-        const firstName = (talent.full_name || '').split(/\s+/)[0] || talent.full_name;
+        const fullName = [talent.first_name, talent.last_name].filter(Boolean).join(' ').trim()
+          || talent.full_name
+          || '';
+        const firstName = talent.first_name || fullName.split(/\s+/)[0] || fullName;
         // Fire-and-forget email after rule match
         sendTemplatedEmail({
           to: talent.email,
           templateTitle,
           variables: {
-            fullName: talent.full_name,
+            fullName,
             firstName,
             email: talent.email,
             stageName: stageTitle,
@@ -613,7 +680,23 @@ async function executeStageRules(talent, stageOrObj, trigger = 'end', { actorId 
       applied.push({ type: 'send_email', template: templateTitle });
     } else if (/^Send Push Notification\s*[—-]\s*/i.test(label)) {
       const notifTitle = label.replace(/^Send Push Notification\s*[—-]\s*/i, '').trim();
-      applied.push({ type: 'send_push', title: notifTitle });
+      try {
+        // Lazy require avoids a circular dependency with sockets -> talentRecordService.
+        const { emitTalentNotification } = require('../sockets');
+        emitTalentNotification({
+          talentId: talent.id,
+          agentId: talent.agent_id || null,
+          title: notifTitle || 'Workflow update',
+          message: `Update regarding your stage "${stageTitle}".`,
+          type: 'stage_rule',
+          recordId: null,
+          extra: { stage_id: stageId, stage_name: stageTitle },
+        });
+        applied.push({ type: 'send_push', title: notifTitle, sent: true });
+      } catch (err) {
+        console.warn('[stage-rules] push notification failed:', err.message);
+        applied.push({ type: 'send_push', title: notifTitle, sent: false });
+      }
     }
   }
 
@@ -687,8 +770,6 @@ async function checkAndAdvanceJourneyStage(talent, stageIdOrJourneyId, { actorId
       transaction,
     });
     await executeStageRules(talent, nextItem.stage, 'start', { actorId, transaction });
-  } else if (talent.status !== 'completed') {
-    await talent.update({ status: 'completed' }, { transaction });
   }
 
   return {
@@ -740,7 +821,7 @@ async function buildDerivedJourney(talent, actionRecords = null) {
       );
 
     let status = 'locked';
-    if (talent.status === 'completed' || allDone || (currentIdx > idx && currentIdx >= 0)) {
+    if (allDone || (currentIdx > idx && currentIdx >= 0)) {
       status = 'completed';
     } else if (Number(stage.id) === currentStageId || stageRecs.length > 0) {
       status = 'in_progress';
@@ -865,7 +946,7 @@ async function summarizeTalentRecords(talent) {
     }
   }
 
-  const refDate = talent.signed_at || talent.created_at;
+  const refDate = talent.created_at;
   const daysInWorkflow = refDate
     ? Math.max(0, Math.floor((Date.now() - new Date(refDate).getTime()) / (1000 * 60 * 60 * 24)))
     : 0;

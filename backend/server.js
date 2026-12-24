@@ -35,6 +35,7 @@ app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/admin-tasks', require('./routes/adminTasks'));
 app.use('/api/talents', require('./routes/talents'));
 app.use('/api/talents/:talentId/records', require('./routes/talentRecords'));
 app.use('/api/talent-workflows', require('./routes/talentWorkflows'));

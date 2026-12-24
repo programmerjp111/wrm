@@ -3,6 +3,7 @@ import Avatar from '../../components/common/Avatar';
 import EmojiPicker from 'emoji-picker-react';
 import { useAuth } from '../../context/AuthContext';
 import { toasts } from '../../utils/toasts';
+import { talentFullName } from '../../utils/talent';
 
 export default function Messages() {
   const { auth } = useAuth();
@@ -122,7 +123,7 @@ export default function Messages() {
           ? apiTalents.map((t) => ({
               id: `talent-${t.id}`,
               rawId: t.id,
-              name: t.full_name || 'Unnamed Talent',
+              name: talentFullName(t, 'Unnamed Talent'),
               email: t.email || '',
               duty: t.type || '',
               division: t.division || '',

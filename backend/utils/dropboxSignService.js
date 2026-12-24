@@ -163,8 +163,14 @@ async function resolveDropboxTemplateForStep({ record, step }) {
 }
 
 async function buildTemplateSigners(templateId, talent) {
-  const talentName = talent.full_name || talent.preferred_name || talent.email || 'Talent';
+  const talentName = [talent.first_name, talent.last_name].filter(Boolean).join(' ').trim()
+    || talent.email
+    || 'Talent';
   const talentEmail = talent.email;
+  const guardianName = [talent.guardian_first_name, talent.guardian_last_name]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   const defaultSigners = [{ role: 'Talent', name: talentName, email_address: talentEmail }];
 
   try {
@@ -181,12 +187,13 @@ async function buildTemplateSigners(templateId, talent) {
       let signerName = talentName;
 
       if (roleName.toLowerCase() === 'guardian') {
-        if (talent.guardian_email) {
-          signerEmail = talent.guardian_email;
-          signerName = talent.guardian_name || 'Guardian';
+        // Guardian email is stored in cc_email in the aligned schema.
+        if (talent.cc_email) {
+          signerEmail = talent.cc_email;
+          signerName = guardianName || 'Guardian';
         } else {
           // If template requires Guardian role and talent has no guardian email, route to talent email with unique name
-          signerName = talent.guardian_name || `${talentName} (${roleName})`;
+          signerName = guardianName || `${talentName} (${roleName})`;
         }
       }
 

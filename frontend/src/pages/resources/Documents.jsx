@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { toasts } from '../../utils/toasts';
 import PageHeader from '../../components/common/PageHeader';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import Modal from '../../components/modals/Modal';
 import { useAuth } from '../../context/AuthContext';
 
 function formatSize(bytes) {
@@ -75,6 +76,7 @@ export default function Documents() {
   const [newFolderMode, setNewFolderMode] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [confirmId, setConfirmId] = useState(null);
+  const [previewFile, setPreviewFile] = useState(null);
   const uploadRef = useRef(null);
   const replaceRef = useRef(null);
   const replaceIdRef = useRef(null);
@@ -327,7 +329,13 @@ export default function Documents() {
                         {renaming === f.id ? (
                           <RenameInput value={f.name} onDone={(name) => commitRename(f.id, name)} />
                         ) : (
-                          <a href={f.file_url} target="_blank" rel="noreferrer" className="text-dark">{f.name}</a>
+                          <a
+                            href={f.file_url}
+                            className="text-dark"
+                            onClick={(e) => { e.preventDefault(); setPreviewFile(f); }}
+                          >
+                            {f.name}
+                          </a>
                         )}
                       </div>
                     </td>
@@ -351,6 +359,46 @@ export default function Documents() {
         onConfirm={() => { deleteNode(confirmId); setConfirmId(null); }}
         onCancel={() => setConfirmId(null)}
       />
+
+      <Modal
+        open={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+        title={previewFile?.name || 'Document'}
+        width={900}
+        footer={previewFile && (
+          <div className="d-flex gap-2">
+            <a href={previewFile.file_url} target="_blank" rel="noreferrer" className="btn btn-light-primary">
+              Open in new tab
+            </a>
+            <a href={previewFile.file_url} download={previewFile.name} className="btn btn-primary">
+              Download
+            </a>
+          </div>
+        )}
+      >
+        {previewFile && (() => {
+          const ext = (previewFile.name || '').split('.').pop().toLowerCase();
+          if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext)) {
+            return (
+              <div className="text-center bg-light p-3" style={{ maxHeight: '65vh', overflow: 'auto' }}>
+                <img src={previewFile.file_url} alt={previewFile.name} className="img-fluid rounded" style={{ maxHeight: '60vh', objectFit: 'contain' }} />
+              </div>
+            );
+          }
+          if (['mp4', 'webm', 'mov'].includes(ext)) {
+            return (
+              <video src={previewFile.file_url} controls style={{ width: '100%', maxHeight: '65vh', display: 'block' }} />
+            );
+          }
+          return (
+            <iframe
+              src={previewFile.file_url}
+              title={previewFile.name}
+              style={{ width: '100%', height: '65vh', border: 0, display: 'block' }}
+            />
+          );
+        })()}
+      </Modal>
 
       {/* empty state */}
       {!loading && folders.length === 0 && files.length === 0 && !newFolderMode && (

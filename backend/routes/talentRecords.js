@@ -11,6 +11,7 @@ const User = require('../models/User');
 const Workflow = require('../models/Workflow');
 const Stage = require('../models/Stage');
 const Step = require('../models/Step');
+const EmailTemplate = require('../models/EmailTemplate');
 const {
   stepRequiresApproval,
   checkStepUnlockedInGroup,
@@ -23,13 +24,73 @@ const {
   logTalentActivity,
   resolveStageAgentId,
 } = require('../utils/talentRecordService');
-const { emitTalentWorkflowEvent } = require('../sockets');
+const { emitTalentWorkflowEvent, emitTalentNotification } = require('../sockets');
 const { resolveTalentId } = require('../utils/idCrypto');
+const { isRecordWaitingForAdmin } = require('../utils/adminTaskService');
+const { sendTemplatedEmail } = require('../utils/mailer');
+const fcmService = require('../services/fcmService');
+
+function parseStepSettings(step) {
+  const raw = step?.settings;
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' ? raw : {};
+}
+
+function resolveReviewActionConfig(settings = {}, kind = 'approval') {
+  const nestedKey = kind === 'approval' ? 'approvalConfig' : 'rejectionConfig';
+  const nested = settings[nestedKey] && typeof settings[nestedKey] === 'object' ? settings[nestedKey] : {};
+  const prefix = kind;
+
+  const flatSendEmail = settings[`${prefix}SendEmail`];
+  const flatEmailTemplateId = settings[`${prefix}EmailTemplateId`];
+  const flatSendNotification = settings[`${prefix}SendNotification`];
+  const flatNotificationTitle = settings[`${prefix}NotificationTitle`];
+  const flatNotificationDescription = settings[`${prefix}NotificationDescription`];
+
+  const sendEmailValue = nested.sendEmail !== undefined ? nested.sendEmail : flatSendEmail;
+  const sendNotificationValue = nested.sendNotification !== undefined ? nested.sendNotification : flatSendNotification;
+  const notificationExplicit = nested.sendNotification !== undefined
+    || Object.prototype.hasOwnProperty.call(settings, `${prefix}SendNotification`);
+
+  return {
+    sendEmail: Boolean(sendEmailValue),
+    emailTemplateId: nested.emailTemplateId ?? flatEmailTemplateId ?? null,
+    sendNotification: Boolean(sendNotificationValue),
+    notificationExplicit,
+    notificationTitle: nested.notificationTitle ?? flatNotificationTitle ?? null,
+    notificationDescription: nested.notificationDescription ?? flatNotificationDescription ?? null,
+  };
+}
 
 const TALENT_STORAGE_BASE = path.join(__dirname, '../storage/app/public/talents');
 
 function getRecordStepType(record) {
   return record?.metadata?.step_type || record?.step?.type || null;
+}
+
+function getRecordActor(record) {
+  return record?.metadata?.actor || record?.step?.actor || 'talent';
+}
+
+async function assertAssignedAgent(record, req, reviewer, { transaction = null } = {}) {
+  if (reviewer.role !== 'agent' || !reviewer.id) return { ok: true };
+  const stageAgentId = await resolveStageAgentId(record.stage_id, req.talent, {
+    optionId: record.step?.option_id || null,
+    transaction,
+  });
+  const effectiveAgentId = stageAgentId || record.assigned_to || req.talent.agent_id || null;
+  if (effectiveAgentId && Number(effectiveAgentId) !== Number(reviewer.id)) {
+    return { ok: false, message: 'You are not assigned to this stage.' };
+  }
+  return { ok: true };
 }
 
 const upload = multer({
@@ -437,19 +498,11 @@ router.patch('/:recordId/status', async (req, res) => {
     emitTalentWorkflowEvent({
       talentId: req.talent.id,
       agentId: targetAgentId,
-      event: isResubmission ? 'submission:resubmitted' : 'submission:created',
+      event: 'talent:action:updated',
       payload: { record: formatted },
     });
 
-    const submitMessage = requiresApproval
-      ? 'Document submitted for agent approval.'
-      : 'Document signed and submitted. No agent approval required.';
-
-    res.json({
-      ...formatted,
-      requires_approval: requiresApproval,
-      message: submitMessage,
-    });
+    res.json(formatted);
   } catch (err) {
     await t.rollback();
     console.error('PATCH /api/talents/:talentId/records/:recordId/status error:', err);
@@ -490,6 +543,12 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
         await t.rollback();
         return res.status(400).json({
           message: `Please complete "${blockingStep?.title || 'the previous step'}" first.`,
+        });
+      }
+      if (isRecordWaitingForAdmin(record, record.step)) {
+        await t.rollback();
+        return res.status(400).json({
+          message: 'Your agency has not provided the required information/documents for this step yet.',
         });
       }
     }
@@ -534,7 +593,8 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
 
     const now = new Date();
     const actorId = body.submitted_by ? Number(body.submitted_by) : req.talent.id;
-    const actorName = body.actor_name || req.talent.full_name;
+    const actorName = body.actor_name
+      || [req.talent.first_name, req.talent.last_name].filter(Boolean).join(' ').trim();
 
     await record.update(
       {
@@ -585,7 +645,7 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
         submissionData,
         now,
         transaction: t,
-        targetTypes: ['mark_attendance'],
+        targetTypes: ['agent_approval', 'mark_attendance'],
       });
       journeyResult = await checkAndAdvanceJourneyStage(req.talent, record.stage_id || record.journey_record_id, {
         actorId: null,
@@ -619,6 +679,26 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
       });
     }
 
+    // Push notification to the assigned agent/admin (device token may not exist for web-only accounts).
+    if (targetAgentId) {
+      const talentName = [req.talent.first_name, req.talent.last_name].filter(Boolean).join(' ').trim();
+      User.findByPk(targetAgentId, { attributes: ['type'] })
+        .then((agentUser) => fcmService.sendFcmToUser({
+          userId: targetAgentId,
+          userType: agentUser?.type || 'agent',
+          title: requiresApproval
+            ? (isResubmission ? 'Submission resubmitted for review' : 'New submission for review')
+            : 'Talent completed a workflow step',
+          body: `${talentName || 'Talent'}: ${record.title}`,
+          data: {
+            type: requiresApproval ? 'submission' : 'step_completed',
+            talent_id: req.talent.id,
+            record_id: record.id,
+          },
+        }))
+        .catch((err) => console.warn('[fcm] submit notification failed:', err.message));
+    }
+
     const submitMessage = requiresApproval
       ? 'Document submitted for agent approval.'
       : 'Document signed and submitted. No agent approval required.';
@@ -641,7 +721,7 @@ router.post('/:recordId/review', upload.single('agent_file'), async (req, res) =
   try {
     const record = await TalentRecord.findOne({
       where: { id: req.params.recordId, talent_id: req.talent.id },
-      include: [{ model: Step, as: 'step', attributes: ['id', 'type', 'option_id'] }],
+      include: [{ model: Step, as: 'step', attributes: ['id', 'title', 'type', 'actor', 'option_id', 'settings'] }],
       transaction: t,
     });
     if (!record) {
@@ -1022,6 +1102,105 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
       });
     }
 
+    // Execute the step's configured approval/rejection notification and email actions.
+    try {
+      const stepSettings = {
+        ...parseStepSettings(record.step),
+        ...(record.metadata?.settings && typeof record.metadata.settings === 'object' ? record.metadata.settings : {}),
+      };
+      const actionConfig = resolveReviewActionConfig(stepSettings, decision === 'approve' ? 'approval' : 'rejection');
+      const shouldNotify = actionConfig.notificationExplicit ? actionConfig.sendNotification : true;
+      const reasonText = String(rejection_reason || '').trim();
+      const notesText = String(reviewer_notes || '').trim();
+
+      if (shouldNotify) {
+        const defaultTitle = decision === 'approve'
+          ? 'Submission approved'
+          : decision === 'reject' ? 'Submission rejected' : 'Changes requested';
+        const defaultMessage = decision === 'approve'
+          ? `${record.title} has been approved by your agency.`
+          : decision === 'reject'
+            ? `${record.title} was rejected${reasonText ? `: ${reasonText}` : '.'}`
+            : `${record.title} requires changes${notesText ? `: ${notesText}` : '.'}`;
+
+        emitTalentNotification({
+          talentId: req.talent.id,
+          agentId: reviewTargetAgentId,
+          title: actionConfig.notificationTitle || defaultTitle,
+          message: actionConfig.notificationDescription || defaultMessage,
+          type: decision === 'approve' ? 'submission_approved' : decision === 'reject' ? 'submission_rejected' : 'changes_requested',
+          recordId: record.id,
+          extra: {
+            step_id: record.step_id,
+            stage_id: record.stage_id,
+            decision,
+          },
+        });
+      }
+
+      if (actionConfig.sendEmail && req.talent.email) {
+        let templateTitle = null;
+        if (actionConfig.emailTemplateId) {
+          try {
+            const tmpl = await EmailTemplate.findByPk(Number(actionConfig.emailTemplateId), { attributes: ['title'] });
+            templateTitle = tmpl?.title || null;
+          } catch {
+            templateTitle = null;
+          }
+        }
+
+        const [stageRow, workflowRow] = await Promise.all([
+          record.stage_id ? Stage.findByPk(record.stage_id, { attributes: ['name'] }) : Promise.resolve(null),
+          req.talent.workflow_id ? Workflow.findByPk(req.talent.workflow_id, { attributes: ['name'] }) : Promise.resolve(null),
+        ]);
+
+        const fullName = [req.talent.first_name, req.talent.last_name].filter(Boolean).join(' ').trim()
+          || req.talent.full_name
+          || '';
+        const firstName = req.talent.first_name || fullName.split(/\s+/)[0] || fullName;
+        const variables = {
+          fullName,
+          firstName,
+          email: req.talent.email,
+          stepTitle: record.title || '',
+          stageName: stageRow?.name || '',
+          workflowName: workflowRow?.name || '',
+          decision,
+          rejectionReason: reasonText,
+          reviewerNotes: notesText,
+          reason: reasonText,
+          notes: notesText,
+        };
+
+        const fallback = decision === 'approve'
+          ? {
+              subject: `Approved: ${record.title}`,
+              body: '<p>Hi [firstName],</p><p>Your submission for <strong>[stepTitle]</strong> has been approved.</p>',
+            }
+          : decision === 'reject'
+            ? {
+                subject: `Rejected: ${record.title}`,
+                body: '<p>Hi [firstName],</p><p>Your submission for <strong>[stepTitle]</strong> was rejected.</p><p>Reason: [rejectionReason]</p>',
+              }
+            : {
+                subject: `Changes requested: ${record.title}`,
+                body: '<p>Hi [firstName],</p><p>Your submission for <strong>[stepTitle]</strong> requires changes.</p><p>Notes: [reviewerNotes]</p>',
+              };
+
+        const mailResult = await sendTemplatedEmail({
+          to: req.talent.email,
+          templateTitle,
+          variables,
+          fallback,
+        });
+        if (!mailResult?.sent) {
+          console.warn('[review] action email not sent:', mailResult?.error || 'unknown error');
+        }
+      }
+    } catch (actionErr) {
+      console.warn('[review] failed to run review action notification/email:', actionErr.message);
+    }
+
     res.json({
       record: formatted,
       agentFile: agentFileRecord ? formatRecord(req, agentFileRecord) : null,
@@ -1142,30 +1321,72 @@ router.post('/:recordId/shoot-update', async (req, res) => {
 
 // POST /api/talents/:talentId/records/:recordId/provide-access
 router.post('/:recordId/provide-access', async (req, res) => {
+  const t = await sequelize.transaction();
   try {
     const record = await TalentRecord.findOne({
       where: { id: req.params.recordId, talent_id: req.talent.id },
       include: RECORD_INCLUDES,
+      transaction: t,
     });
-    if (!record) return res.status(404).json({ message: 'Record not found.' });
+    if (!record) {
+      await t.rollback();
+      return res.status(404).json({ message: 'Record not found.' });
+    }
 
+    const settings = record.metadata?.settings || {};
+    const templateFields = Array.isArray(settings.accessFields) ? settings.accessFields : [];
     const {
       access_fields = [],
       provided_by = null,
       provided_by_name = 'Agent',
       provided_by_role = 'agent',
+      notify = true,
     } = req.body || {};
 
-    const cleanFields = Array.isArray(access_fields)
-      ? access_fields.map((f, idx) => ({
-          id: f.id || `f-${idx + 1}`,
-          name: String(f.name || '').trim() || `Field ${idx + 1}`,
-          type: f.type || 'text',
-          value: f.value != null ? String(f.value) : '',
-        }))
-      : [];
+    const incomingFields = Array.isArray(access_fields)
+      ? access_fields
+      : (Array.isArray(req.body?.fields) ? req.body.fields : []);
+
+    const sourceFields = incomingFields.length > 0
+      ? incomingFields
+      : (templateFields.length > 0 ? templateFields : record.submission_data?.accessFields || []);
+
+    const cleanFields = (Array.isArray(sourceFields) ? sourceFields : []).map((f, idx) => ({
+      id: f.id || `f-${idx + 1}`,
+      name: String(f.name || '').trim() || `Field ${idx + 1}`,
+      type: f.type || 'text',
+      required: f.required !== false,
+      value: f.value != null ? String(f.value).trim() : '',
+    }));
+
+    if (cleanFields.length === 0) {
+      await t.rollback();
+      return res.status(400).json({ message: 'At least one information field is required.' });
+    }
+
+    const missingFields = cleanFields.filter((f) => f.required && !f.value);
+    if (missingFields.length > 0) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Please fill in: ${missingFields.map((f) => f.name).join(', ')}.`,
+      });
+    }
+
+    const reviewer = {
+      id: provided_by || req.body?.actor_id || req.body?.reviewer_id || null,
+      name: provided_by_name || req.body?.actor_name || 'Agent',
+      role: provided_by_role || req.body?.actor_role || 'agent',
+    };
+    const perm = await assertAssignedAgent(record, req, reviewer, { transaction: t });
+    if (!perm.ok) {
+      await t.rollback();
+      return res.status(403).json({ message: perm.message });
+    }
 
     const now = new Date();
+    const prevSubStatus = record.submission_status;
+    const prevApprStatus = record.approval_status;
+    const wasProvided = Boolean(record.metadata?.access_provided_at);
     await record.update({
       submission_data: {
         ...(record.submission_data && typeof record.submission_data === 'object' ? record.submission_data : {}),
@@ -1175,25 +1396,32 @@ router.post('/:recordId/provide-access', async (req, res) => {
         ...(record.metadata || {}),
         accessFields: cleanFields,
         access_provided_at: now.toISOString(),
-        access_provided_by: provided_by ? Number(provided_by) : null,
+        access_provided_by: reviewer.id ? Number(reviewer.id) : null,
+        access_provided_by_name: reviewer.name,
+        access_provided_role: reviewer.role,
       },
-      updated_by: provided_by ? Number(provided_by) : null,
-    });
+      updated_by: reviewer.id ? Number(reviewer.id) : null,
+    }, { transaction: t });
 
     await createAuditEntry({
       recordId: record.id,
       talentId: req.talent.id,
-      action: 'updated',
-      actorType: provided_by_role === 'admin' ? 'admin' : 'agent',
-      actorId: provided_by ? Number(provided_by) : null,
-      actorName: provided_by_name,
-      previousSubmissionStatus: record.submission_status,
-      newSubmissionStatus: record.submission_status,
-      previousApprovalStatus: record.approval_status,
-      newApprovalStatus: record.approval_status,
-      comment: 'Session / access details provided by agent',
+      action: wasProvided ? 'updated' : 'info_provided',
+      actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
+      actorId: reviewer.id ? Number(reviewer.id) : null,
+      actorName: reviewer.name,
+      previousSubmissionStatus: prevSubStatus,
+      newSubmissionStatus: prevSubStatus,
+      previousApprovalStatus: prevApprStatus,
+      newApprovalStatus: prevApprStatus,
+      comment: wasProvided
+        ? 'Information / session details updated by admin'
+        : 'Information / session details provided by admin',
       submissionSnapshot: { accessFields: cleanFields },
+      transaction: t,
     });
+
+    await t.commit();
 
     const full = await TalentRecord.findByPk(record.id, { include: RECORD_INCLUDES });
     const formatted = formatRecord(req, full);
@@ -1208,14 +1436,597 @@ router.post('/:recordId/provide-access', async (req, res) => {
       payload: {
         talent_id: req.talent.id,
         record: formatted,
-        message: 'Session details updated by your agent.',
+        message: 'Information provided by your agent. Please review and continue.',
       },
     });
 
+    if (notify !== false) {
+      emitTalentNotification({
+        talentId: req.talent.id,
+        agentId,
+        title: 'New information available',
+        message: `${full.title}: your agency has provided the details you need.`,
+        type: 'provide_access',
+        recordId: full.id,
+        extra: { talent_id: req.talent.id, record: formatted },
+      });
+    }
+
     return res.json({ success: true, record: formatted });
   } catch (err) {
+    await t.rollback();
     console.error('POST /api/talents/:talentId/records/:recordId/provide-access error:', err);
     return res.status(500).json({ message: err.message });
+  }
+});
+
+// POST /api/talents/:talentId/records/:recordId/admin-action
+// Performs any admin/agent-owned workflow step: complete agent steps, assign agent,
+// record attendance, standalone agent approval, or provide login/session info.
+router.post('/:recordId/admin-action', upload.array('files', 10), async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const record = await TalentRecord.findOne({
+      where: { id: req.params.recordId, talent_id: req.talent.id },
+      include: RECORD_INCLUDES,
+      transaction: t,
+    });
+    if (!record) {
+      await t.rollback();
+      return res.status(404).json({ message: 'Record not found.' });
+    }
+
+    let body = req.body || {};
+    if (typeof body.payload === 'string') {
+      try {
+        body = { ...JSON.parse(body.payload), ...body };
+      } catch {
+        // ignore malformed payload
+      }
+      delete body.payload;
+    }
+
+    const stepType = getRecordStepType(record);
+    const actor = getRecordActor(record);
+    const settings = record.metadata?.settings || record.step?.settings || {};
+
+    const reviewer = {
+      id: body.actor_id || body.reviewer_id || null,
+      name: body.actor_name || body.reviewer_name || 'Agent',
+      role: body.actor_role || body.reviewer_role || 'agent',
+    };
+    if (reviewer.role === 'agent') {
+      const perm = await assertAssignedAgent(record, req, reviewer, { transaction: t });
+      if (!perm.ok) {
+        await t.rollback();
+        return res.status(403).json({ message: perm.message });
+      }
+    }
+
+    if (record.approval_status === 'approved' || record.status === 'completed') {
+      await t.rollback();
+      return res.status(400).json({ message: 'This step is already completed.' });
+    }
+
+    const action = String(body.action || '').trim();
+    const isAgentOwned = actor === 'agent' || stepType === 'agent_approval';
+
+    if (action === 'provide_info') {
+      const templateFields = Array.isArray(settings.accessFields) ? settings.accessFields : [];
+      const incomingFields = Array.isArray(body.fields)
+        ? body.fields
+        : (Array.isArray(body.access_fields) ? body.access_fields : []);
+      const sourceFields = incomingFields.length > 0
+        ? incomingFields
+        : (templateFields.length > 0 ? templateFields : record.submission_data?.accessFields || []);
+      const cleanFields = (Array.isArray(sourceFields) ? sourceFields : []).map((f, idx) => ({
+        id: f.id || `f-${idx + 1}`,
+        name: String(f.name || '').trim() || `Field ${idx + 1}`,
+        type: f.type || 'text',
+        required: f.required !== false,
+        value: f.value != null ? String(f.value).trim() : '',
+      }));
+      if (cleanFields.length === 0) {
+        await t.rollback();
+        return res.status(400).json({ message: 'At least one information field is required.' });
+      }
+      const missing = cleanFields.filter((f) => f.required && !f.value);
+      if (missing.length > 0) {
+        await t.rollback();
+        return res.status(400).json({ message: `Please fill in: ${missing.map((f) => f.name).join(', ')}.` });
+      }
+      const nowInfo = new Date();
+      const prevSub = record.submission_status;
+      const prevAppr = record.approval_status;
+      const wasProvided = Boolean(record.metadata?.access_provided_at);
+      await record.update({
+        submission_data: {
+          ...(record.submission_data && typeof record.submission_data === 'object' ? record.submission_data : {}),
+          accessFields: cleanFields,
+        },
+        metadata: {
+          ...(record.metadata || {}),
+          accessFields: cleanFields,
+          access_provided_at: nowInfo.toISOString(),
+          access_provided_by: reviewer.id ? Number(reviewer.id) : null,
+          access_provided_by_name: reviewer.name,
+          access_provided_role: reviewer.role,
+        },
+        updated_by: reviewer.id ? Number(reviewer.id) : null,
+      }, { transaction: t });
+      await createAuditEntry({
+        recordId: record.id,
+        talentId: req.talent.id,
+        action: wasProvided ? 'updated' : 'info_provided',
+        actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
+        actorId: reviewer.id ? Number(reviewer.id) : null,
+        actorName: reviewer.name,
+        previousSubmissionStatus: prevSub,
+        newSubmissionStatus: prevSub,
+        previousApprovalStatus: prevAppr,
+        newApprovalStatus: prevAppr,
+        comment: wasProvided ? 'Information / session details updated by admin' : 'Information / session details provided by admin',
+        submissionSnapshot: { accessFields: cleanFields },
+        transaction: t,
+      });
+      await t.commit();
+      const fullInfo = await TalentRecord.findByPk(record.id, { include: RECORD_INCLUDES });
+      const formattedInfo = formatRecord(req, fullInfo);
+      const agentIdInfo = fullInfo?.stage_id
+        ? await resolveStageAgentId(fullInfo.stage_id, req.talent, { optionId: fullInfo.step?.option_id || null })
+        : (fullInfo?.assigned_to || req.talent.agent_id);
+      emitTalentWorkflowEvent({
+        talentId: req.talent.id,
+        agentId: agentIdInfo,
+        event: 'talent:action:updated',
+        payload: { talent_id: req.talent.id, record: formattedInfo, message: 'Information provided by your agent.' },
+      });
+      emitTalentNotification({
+        talentId: req.talent.id,
+        agentId: agentIdInfo,
+        title: 'New information available',
+        message: `${record.title}: your agency has provided the details you need.`,
+        type: 'provide_access',
+        recordId: record.id,
+        extra: { talent_id: req.talent.id, record: formattedInfo },
+      });
+      return res.json({ success: true, record: formattedInfo });
+    }
+
+    if (!isAgentOwned) {
+      await t.rollback();
+      return res.status(400).json({ message: 'This action is not available for this step.' });
+    }
+
+    if (action !== 'reject' && body.force !== true) {
+      const { unlocked, blockingStep } = await checkStepUnlockedInGroup(record, { transaction: t });
+      if (!unlocked) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Please complete "${blockingStep?.title || 'the previous step'}" first.`,
+        });
+      }
+    }
+    const now = new Date();
+    const prevSubStatus = record.submission_status;
+    const prevApprStatus = record.approval_status;
+    let decision = body.decision ? String(body.decision) : null;
+    if (!decision) {
+      if (stepType === 'agent_approval') decision = 'approve';
+      else if (stepType === 'mark_attendance') decision = body.attended === false || body.attended === 'false' || body.attended === 'not_attended' ? 'reject' : 'approve';
+      else decision = 'complete';
+    }
+
+    const fieldsFromSettings = Array.isArray(settings.accessFields)
+      ? settings.accessFields.map((f, idx) => ({
+          id: f.id || `f-${idx + 1}`,
+          name: String(f.name || '').trim() || `Field ${idx + 1}`,
+          type: f.type || 'text',
+          value: f.value != null ? String(f.value) : '',
+        }))
+      : [];
+    const incomingFields = Array.isArray(body.fields)
+      ? body.fields
+      : (Array.isArray(body.accessFields) ? body.accessFields : null);
+    const cleanFields = (incomingFields && incomingFields.length > 0 ? incomingFields : fieldsFromSettings).map((f, idx) => ({
+      id: f.id || `f-${idx + 1}`,
+      name: String(f.name || '').trim() || `Field ${idx + 1}`,
+      type: f.type || 'text',
+      value: f.value != null ? String(f.value).trim() : '',
+    }));
+
+    const isApprove = ['approve', 'complete', 'attended'].includes(decision);
+    const isReject = ['reject', 'not_attended', 'decline'].includes(decision);
+
+    if (isReject) {
+      const reason = String(body.rejection_reason || body.reason || '').trim();
+      if (stepType !== 'mark_attendance' && !reason) {
+        await t.rollback();
+        return res.status(400).json({ message: 'A reason is required when rejecting.' });
+      }
+      if (stepType === 'mark_attendance' && !reason) {
+        await t.rollback();
+        return res.status(400).json({ message: 'Please explain why the talent did not attend.' });
+      }
+    }
+
+    if (body.required_fields) {
+      const requiredNames = Array.isArray(body.required_fields) ? body.required_fields : [];
+      const missing = cleanFields.filter((f) => requiredNames.includes(f.name) && !f.value);
+      if (missing.length > 0) {
+        await t.rollback();
+        return res.status(400).json({ message: `Please fill in: ${missing.map((f) => f.name).join(', ')}.` });
+      }
+    }
+
+    const nextSubStatus = isReject
+      ? (stepType === 'mark_attendance' ? 'rejected' : 'rejected')
+      : 'approved';
+    const nextApprStatus = isReject ? 'rejected' : 'approved';
+    const nextStatus = isReject ? 'rejected' : 'completed';
+    const attendanceOutcome = stepType === 'mark_attendance'
+      ? (isReject ? 'not_attended' : 'attended')
+      : (body.attendance_outcome || null);
+
+    const nextMetadata = {
+      ...(record.metadata || {}),
+      admin_action_type: body.action_type || null,
+      admin_action_completed_at: now.toISOString(),
+      admin_action_completed_by: reviewer.id ? Number(reviewer.id) : null,
+      admin_action_completed_by_name: reviewer.name,
+      admin_action_role: reviewer.role,
+      ...(attendanceOutcome ? { attendance_outcome: attendanceOutcome } : {}),
+      ...(body.assigned_agent_id ? { assigned_agent_id: Number(body.assigned_agent_id) } : {}),
+      ...(cleanFields.length > 0 ? { admin_fields: cleanFields } : {}),
+      ...(body.notes ? { admin_notes: String(body.notes).trim() } : {}),
+      ...(body.date ? { recorded_date: body.date } : {}),
+    };
+
+    const nextSubmission = {
+      ...(record.submission_data && typeof record.submission_data === 'object' ? record.submission_data : {}),
+      ...(cleanFields.length > 0 ? { admin_fields: cleanFields } : {}),
+      ...(attendanceOutcome ? { attendance_outcome: attendanceOutcome } : {}),
+      ...(body.assigned_agent_id ? { assigned_agent_id: Number(body.assigned_agent_id) } : {}),
+      ...(body.date ? { recorded_date: body.date } : {}),
+      ...(body.notes ? { notes: String(body.notes).trim() } : {}),
+    };
+
+    let assignedAgentIdUpdate;
+    if (body.assigned_agent_id && stepType === 'assign_agent') {
+      const agentExists = await User.findByPk(Number(body.assigned_agent_id), { transaction: t });
+      if (!agentExists) {
+        await t.rollback();
+        return res.status(400).json({ message: 'Selected agent was not found.' });
+      }
+      assignedAgentIdUpdate = Number(body.assigned_agent_id);
+    }
+
+    await record.update(
+      {
+        status: nextStatus,
+        submission_status: nextSubStatus,
+        approval_status: nextApprStatus,
+        completed_at: isApprove ? now : null,
+        reviewed_by: reviewer.id ? Number(reviewer.id) : null,
+        reviewed_at: now,
+        rejection_reason: isReject ? String(body.rejection_reason || body.reason || '').trim() || null : null,
+        reviewer_notes: body.reviewer_notes ? String(body.reviewer_notes).trim() : (body.notes ? String(body.notes).trim() : null),
+        submission_data: nextSubmission,
+        metadata: nextMetadata,
+        updated_by: reviewer.id ? Number(reviewer.id) : null,
+        ...(assignedAgentIdUpdate ? { assigned_to: assignedAgentIdUpdate } : {}),
+      },
+      { transaction: t }
+    );
+
+    await createAuditEntry({
+      recordId: record.id,
+      talentId: req.talent.id,
+      action: isReject ? (stepType === 'mark_attendance' ? 'marked_not_attended' : 'rejected') : (stepType === 'mark_attendance' ? 'marked_attended' : 'approved'),
+      actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
+      actorId: reviewer.id ? Number(reviewer.id) : null,
+      actorName: reviewer.name,
+      previousSubmissionStatus: prevSubStatus,
+      newSubmissionStatus: nextSubStatus,
+      previousApprovalStatus: prevApprStatus,
+      newApprovalStatus: nextApprStatus,
+      comment: isReject
+        ? String(body.rejection_reason || body.reason || body.notes || '').trim() || 'Marked not attended'
+        : String(body.notes || body.reviewer_notes || '').trim() || (stepType === 'mark_attendance' ? 'Marked as attended' : 'Completed by agent'),
+      submissionSnapshot: {
+        admin_fields: cleanFields,
+        attendance_outcome: attendanceOutcome,
+        assigned_agent_id: assignedAgentIdUpdate || null,
+        notes: body.notes || null,
+      },
+      transaction: t,
+    });
+
+    let journeyResult = null;
+    if (isApprove && (record.stage_id || record.journey_record_id)) {
+      journeyResult = await checkAndAdvanceJourneyStage(req.talent, record.stage_id || record.journey_record_id, {
+        actorId: reviewer.id ? Number(reviewer.id) : null,
+        actorName: reviewer.name,
+        transaction: t,
+      });
+    }
+
+    await t.commit();
+
+    const full = await TalentRecord.findByPk(record.id, { include: RECORD_INCLUDES });
+    const formatted = formatRecord(req, full);
+    const agentId = full?.stage_id
+      ? await resolveStageAgentId(full.stage_id, req.talent, { optionId: full.step?.option_id || null })
+      : (full?.assigned_to || req.talent.agent_id);
+
+    emitTalentWorkflowEvent({
+      talentId: req.talent.id,
+      agentId,
+      event: isReject ? 'talent:action:updated' : 'submission:reviewed',
+      payload: {
+        record: formatted,
+        decision: isReject ? 'reject' : 'approve',
+        journeyAdvance: journeyResult,
+        talent_id: req.talent.id,
+      },
+    });
+
+    if (stepType === 'mark_attendance' && isApprove) {
+      emitTalentWorkflowEvent({
+        talentId: req.talent.id,
+        agentId,
+        event: 'talent:action:updated',
+        payload: { record: formatted, attendance_outcome: attendanceOutcome, talent_id: req.talent.id },
+      });
+    }
+
+    if (journeyResult?.advanced) {
+      await req.talent.reload();
+      emitTalentWorkflowEvent({
+        talentId: req.talent.id,
+        agentId: req.talent.agent_id || agentId,
+        event: 'talent:journey:updated',
+        payload: journeyResult,
+      });
+    }
+
+    emitTalentNotification({
+      talentId: req.talent.id,
+      agentId,
+      title: isReject ? 'Action needed on your workflow' : 'Workflow step completed',
+      message: isReject
+        ? `${record.title}: ${String(body.rejection_reason || body.reason || 'Please check with your agent.').trim()}`
+        : `${record.title} has been ${stepType === 'mark_attendance' ? (isReject ? 'marked not attended' : 'marked as attended') : 'completed'} by your agency.`,
+      type: 'admin_action',
+      recordId: record.id,
+      extra: { talent_id: req.talent.id, record: formatted, journeyAdvance: journeyResult },
+    });
+
+    res.json({ record: formatted, journeyAdvance: journeyResult });
+  } catch (err) {
+    await t.rollback();
+    console.error('POST /api/talents/:talentId/records/:recordId/admin-action error:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// POST /api/talents/:talentId/records/:recordId/resource-files
+// Admin uploads one or more per-talent resource documents for a view_resources step.
+router.post('/:recordId/resource-files', upload.array('files', 20), async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const record = await TalentRecord.findOne({
+      where: { id: req.params.recordId, talent_id: req.talent.id },
+      include: RECORD_INCLUDES,
+      transaction: t,
+    });
+    if (!record) {
+      await t.rollback();
+      return res.status(404).json({ message: 'Record not found.' });
+    }
+
+    const stepType = getRecordStepType(record);
+    if (stepType !== 'view_resources' && stepType !== 'upload_files') {
+      await t.rollback();
+      return res.status(400).json({ message: 'Documents can only be uploaded to a resource/document step.' });
+    }
+
+    let body = req.body || {};
+    if (typeof body.payload === 'string') {
+      try {
+        body = { ...JSON.parse(body.payload), ...body };
+      } catch {
+        // ignore
+      }
+      delete body.payload;
+    }
+
+    const reviewer = {
+      id: body.actor_id || body.reviewer_id || null,
+      name: body.actor_name || body.reviewer_name || 'Agent',
+      role: body.actor_role || body.reviewer_role || 'agent',
+    };
+    if (reviewer.role === 'agent') {
+      const perm = await assertAssignedAgent(record, req, reviewer, { transaction: t });
+      if (!perm.ok) {
+        await t.rollback();
+        return res.status(403).json({ message: perm.message });
+      }
+    }
+
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.length === 0) {
+      await t.rollback();
+      return res.status(400).json({ message: 'Please select at least one file to upload.' });
+    }
+
+    const now = new Date();
+    const category = String(body.category || body.document_category || 'Resource').trim() || 'Resource';
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const attachments = Array.isArray(record.metadata?.attachments) ? [...record.metadata.attachments] : [];
+    const createdFileRecords = [];
+
+    for (const f of files) {
+      const fileUrl = `${baseUrl}/storage/app/public/talents/${req.talent.id}/${f.filename}`;
+      const attachment = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: f.originalname,
+        file_name: f.filename,
+        file_path: f.filename,
+        file_url: fileUrl,
+        url: fileUrl,
+        file_type: f.mimetype || path.extname(f.originalname).replace('.', '').toUpperCase(),
+        mime_type: f.mimetype || null,
+        size: f.size || null,
+        category,
+        uploaded_at: now.toISOString(),
+        uploaded_by: reviewer.id ? Number(reviewer.id) : null,
+        uploaded_by_name: reviewer.name,
+      };
+      attachments.push(attachment);
+
+      const fileRecord = await TalentRecord.create(
+        {
+          talent_id: req.talent.id,
+          workflow_id: record.workflow_id || req.talent.workflow_id || null,
+          stage_id: record.stage_id || null,
+          journey_record_id: record.journey_record_id || null,
+          record_type: 'file',
+          title: `${category}: ${f.originalname}`,
+          description: `Uploaded by ${reviewer.name} for "${record.title}"`,
+          status: 'approved',
+          submission_status: 'approved',
+          approval_status: 'approved',
+          is_mandatory: false,
+          file_path: f.filename,
+          file_name: f.originalname,
+          file_type: f.mimetype || path.extname(f.originalname).replace('.', '').toUpperCase(),
+          completed_at: now,
+          created_by: reviewer.id ? Number(reviewer.id) : null,
+          updated_by: reviewer.id ? Number(reviewer.id) : null,
+          metadata: {
+            source_record_id: record.id,
+            document_category: category,
+            uploaded_by_admin: true,
+            keep_open_after_complete: true,
+            file_size: f.size,
+            mime_type: f.mimetype,
+          },
+        },
+        { transaction: t }
+      );
+      createdFileRecords.push(fileRecord);
+    }
+
+    const shouldComplete = body.complete !== false && body.complete !== 'false';
+    const prevSubStatus = record.submission_status;
+    const prevApprStatus = record.approval_status;
+    const isAgentOwned = getRecordActor(record) === 'agent';
+    const updates = {
+      metadata: {
+        ...(record.metadata || {}),
+        attachments,
+        admin_uploaded_at: now.toISOString(),
+        admin_uploaded_by: reviewer.id ? Number(reviewer.id) : null,
+        admin_uploaded_by_name: reviewer.name,
+        admin_files: attachments.map((a) => a.id),
+        admin_action_completed_at: shouldComplete ? now.toISOString() : (record.metadata?.admin_action_completed_at || null),
+        admin_action_completed_by: shouldComplete ? (reviewer.id ? Number(reviewer.id) : null) : (record.metadata?.admin_action_completed_by || null),
+        admin_action_completed_by_name: shouldComplete ? reviewer.name : (record.metadata?.admin_action_completed_by_name || null),
+      },
+      updated_by: reviewer.id ? Number(reviewer.id) : null,
+    };
+
+    if (shouldComplete) {
+      updates.status = 'completed';
+      updates.submission_status = 'approved';
+      updates.approval_status = 'approved';
+      updates.completed_at = now;
+      updates.reviewed_by = reviewer.id ? Number(reviewer.id) : null;
+      updates.reviewed_at = now;
+      if (body.notes) updates.reviewer_notes = String(body.notes).trim();
+    } else if (isAgentOwned) {
+      updates.status = 'in_progress';
+      updates.submission_status = 'in_progress';
+    }
+
+    await record.update(updates, { transaction: t });
+
+    await createAuditEntry({
+      recordId: record.id,
+      talentId: req.talent.id,
+      action: shouldComplete ? (isAgentOwned ? 'completed' : 'documents_uploaded') : 'documents_uploaded',
+      actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
+      actorId: reviewer.id ? Number(reviewer.id) : null,
+      actorName: reviewer.name,
+      previousSubmissionStatus: prevSubStatus,
+      newSubmissionStatus: updates.submission_status || prevSubStatus,
+      previousApprovalStatus: prevApprStatus,
+      newApprovalStatus: updates.approval_status || prevApprStatus,
+      comment: `Uploaded ${files.length} document(s): ${files.map((f) => f.originalname).join(', ')}`,
+      submissionSnapshot: { attachments },
+      transaction: t,
+    });
+
+    let journeyResult = null;
+    if (shouldComplete && (record.stage_id || record.journey_record_id)) {
+      journeyResult = await checkAndAdvanceJourneyStage(req.talent, record.stage_id || record.journey_record_id, {
+        actorId: reviewer.id ? Number(reviewer.id) : null,
+        actorName: reviewer.name,
+        transaction: t,
+      });
+    }
+
+    await t.commit();
+
+    const full = await TalentRecord.findByPk(record.id, { include: RECORD_INCLUDES });
+    const formatted = formatRecord(req, full);
+    const agentId = full?.stage_id
+      ? await resolveStageAgentId(full.stage_id, req.talent, { optionId: full.step?.option_id || null })
+      : (full?.assigned_to || req.talent.agent_id);
+
+    emitTalentWorkflowEvent({
+      talentId: req.talent.id,
+      agentId,
+      event: 'talent:file:uploaded',
+      payload: { record: formatted, attachments, talent_id: req.talent.id },
+    });
+    emitTalentWorkflowEvent({
+      talentId: req.talent.id,
+      agentId,
+      event: 'talent:action:updated',
+      payload: { record: formatted, journeyAdvance: journeyResult, talent_id: req.talent.id },
+    });
+    emitTalentNotification({
+      talentId: req.talent.id,
+      agentId,
+      title: 'New documents available',
+      message: `${record.title}: ${files.length} document(s) uploaded by your agency.`,
+      type: 'resource_files',
+      recordId: record.id,
+      extra: { talent_id: req.talent.id, record: formatted, attachments },
+    });
+    if (journeyResult?.advanced) {
+      await req.talent.reload();
+      emitTalentWorkflowEvent({
+        talentId: req.talent.id,
+        agentId: req.talent.agent_id || agentId,
+        event: 'talent:journey:updated',
+        payload: journeyResult,
+      });
+    }
+
+    res.json({
+      success: true,
+      record: formatted,
+      attachments,
+      files: createdFileRecords.map((r) => formatRecord(req, r)),
+      journeyAdvance: journeyResult,
+    });
+  } catch (err) {
+    await t.rollback();
+    console.error('POST /api/talents/:talentId/records/:recordId/resource-files error:', err);
+    res.status(500).json({ message: err.message });
   }
 });
 

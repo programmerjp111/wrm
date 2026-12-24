@@ -4,8 +4,10 @@ import PageHeader from '../../components/common/PageHeader';
 import StatTile from '../../components/common/StatTile';
 import Badge from '../../components/common/Badge';
 import SubmissionReviewModal from '../talent/SubmissionReviewModal';
+import AdminActionModal from '../talent/AdminActionModal';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkflowSocket } from '../../context/SocketContext';
+import { talentFullName } from '../../utils/talent';
 
 const STATUS_TONE = {
   assigned: 'secondary',
@@ -54,6 +56,7 @@ export default function WorkflowApprovals() {
     search: '',
   });
   const [reviewRecord, setReviewRecord] = useState(null);
+  const [adminActionRecord, setAdminActionRecord] = useState(null);
 
   const loadApprovals = useCallback(async () => {
     setLoading(true);
@@ -149,7 +152,7 @@ export default function WorkflowApprovals() {
               >
                 <option value="">All talents</option>
                 {talents.map((t) => (
-                  <option key={t.id} value={t.id}>{t.full_name}</option>
+                  <option key={t.id} value={t.id}>{talentFullName(t)}</option>
                 ))}
               </select>
             </div>
@@ -173,6 +176,8 @@ export default function WorkflowApprovals() {
               >
                 <option value="all">All statuses</option>
                 <option value="pending_review">Pending Review</option>
+                <option value="agent_action">Agent Actions</option>
+                <option value="waiting">Waiting</option>
                 <option value="assigned">Assigned</option>
                 <option value="pending_approval">Pending Approval</option>
                 <option value="resubmitted">Resubmitted</option>
@@ -239,6 +244,26 @@ export default function WorkflowApprovals() {
 
                     const isAttendanceStep = s.step_type === 'mark_attendance' || s.step?.type === 'mark_attendance';
                     const isAssignAgentStep = s.step_type === 'assign_agent' || s.step?.type === 'assign_agent';
+                    const isAgentApprovalStep = s.step_type === 'agent_approval' || s.step?.type === 'agent_approval';
+                    const isAgentOwnedStep = s.is_admin_step && (isAttendanceStep || isAssignAgentStep || isAgentApprovalStep || s.step_actor === 'agent');
+                    const isReviewAction = s.admin_action_type
+                      ? s.admin_action_type === 'review_approval'
+                      : (isAgentApprovalStep
+                        || (!isAgentOwnedStep && ['submitted', 'pending_approval', 'resubmitted'].includes(s.submission_status)));
+                    const adminActionable = s.admin_actionable !== undefined
+                      ? s.admin_actionable
+                      : (s.admin_action_required !== undefined
+                        ? s.admin_action_required
+                        : (isReviewAction
+                          || (isAgentOwnedStep && s.approval_status !== 'approved' && s.status !== 'completed')));
+                    const actionLabel = s.admin_action_label
+                      || (isAttendanceStep
+                        ? 'Mark Attendance'
+                        : isAssignAgentStep
+                          ? 'Assign / Complete'
+                          : isReviewAction
+                            ? 'Review & Approve'
+                            : 'Open');
 
                     return (
                       <tr key={s.id}>
@@ -248,7 +273,7 @@ export default function WorkflowApprovals() {
                             role="button"
                             onClick={() => s.talent?.workflow_ref && navigate(`/talents-journey/${s.talent.workflow_ref}`)}
                           >
-                            {s.talent?.full_name || '—'}
+                            {s.talent ? talentFullName(s.talent, '—') : '—'}
                           </span>
                         </td>
                         <td>
@@ -259,6 +284,11 @@ export default function WorkflowApprovals() {
                           <div className="fw-semibold text-dark">{s.title}</div>
                           {(s.step?.group_name || s.metadata?.group_name) && (
                             <div className="text-muted fs-8">{s.step?.group_name || s.metadata?.group_name}</div>
+                          )}
+                          {s.locked && s.blocked_by_step && (
+                            <div className="text-warning fs-8">
+                              Blocked — complete "{s.blocked_by_step.title}" first
+                            </div>
                           )}
                         </td>
                         <td>{formatDate(s.submitted_at)}</td>
@@ -274,19 +304,32 @@ export default function WorkflowApprovals() {
                         </td>
                         <td>{agentName}</td>
                         <td className="text-end">
-                          {['submitted', 'pending_approval', 'resubmitted'].includes(s.submission_status) ||
-                          (isAssignAgentStep && s.approval_status !== 'approved' && s.status !== 'completed') ? (
+                          {adminActionable ? (
                             <button
                               type="button"
                               className="btn btn-sm btn-light-primary"
-                              onClick={() => setReviewRecord(s)}
+                              onClick={() => {
+                                if (isReviewAction) {
+                                  setReviewRecord(s);
+                                } else {
+                                  setAdminActionRecord(s);
+                                }
+                              }}
                             >
-                              {isAttendanceStep ? 'Mark Attendance' : isAssignAgentStep ? 'Assign / Complete' : 'Review & Approve'}
+                              {actionLabel}
                             </button>
-                          ) : (isAttendanceStep || s.step_type === 'agent_approval') && s.approval_status !== 'approved' && s.status !== 'completed' ? (
-                            <span className="text-muted fs-8">Waiting for Talent Submission</span>
                           ) : (
-                            <span className="text-muted fs-8">{s.approval_status === 'approved' || s.status === 'completed' ? 'Completed' : 'Reviewed'}</span>
+                            <span className="text-muted fs-8">
+                              {s.approval_status === 'approved' || s.status === 'completed'
+                                ? 'Completed'
+                                : s.locked && s.blocked_by_step
+                                  ? `Blocked — complete "${s.blocked_by_step.title}" first`
+                                  : s.waiting_on === 'talent'
+                                    ? 'Waiting for Talent'
+                                    : isAgentOwnedStep
+                                      ? 'Waiting for Talent Submission'
+                                      : 'Reviewed'}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -304,6 +347,15 @@ export default function WorkflowApprovals() {
         record={reviewRecord}
         onClose={() => setReviewRecord(null)}
         onReviewed={() => loadApprovals()}
+      />
+
+      <AdminActionModal
+        open={!!adminActionRecord}
+        record={adminActionRecord}
+        talentId={adminActionRecord?.talent_id || adminActionRecord?.talent?.id}
+        actionType={adminActionRecord?.admin_action_type}
+        onClose={() => setAdminActionRecord(null)}
+        onSaved={() => loadApprovals()}
       />
     </div>
   );

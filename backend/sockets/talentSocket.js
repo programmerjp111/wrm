@@ -2,10 +2,14 @@ const { Op } = require('sequelize');
 const sequelize = require('../config/database');
 const Device = require('../models/Device');
 const Talent = require('../models/Talent');
+const TalentLogin = require('../models/TalentLogin');
 const TalentRecord = require('../models/TalentRecord');
 const Step = require('../models/Step');
 const Stage = require('../models/Stage');
 const Message = require('../models/Message');
+const User = require('../models/User');
+const Workflow = require('../models/Workflow');
+const Phase = require('../models/Phase');
 const {
   stepRequiresApproval,
   checkStepUnlockedInGroup,
@@ -17,7 +21,10 @@ const {
   spawnStageWorkflowActions,
 } = require('../utils/talentRecordService');
 const { buildWorkflowListTree } = require('../utils/workflowTree');
-const { verifyAccessToken } = require('../utils/jwt');
+const { isRecordWaitingForAdmin } = require('../utils/adminTaskService');
+const { verifyAccessToken, signAccessToken } = require('../utils/jwt');
+const { resolveTalentId, encodeTalentRef } = require('../utils/idCrypto');
+const { getAccessibleTalentAccounts } = require('../utils/talentLoginService');
 const { broadcastAdminWorkflowEvent } = require('./adminSocket');
 const { broadcastMessage } = require('../routes/messages');
 const {
@@ -63,8 +70,9 @@ function registerTalentSocket(io) {
         return next(new Error('Unauthorized: access_token is required.'));
       }
 
+      let decoded = null;
       if (token.split('.').length === 3) {
-        verifyAccessToken(token);
+        decoded = verifyAccessToken(token);
       }
 
       const device = await Device.findOne({
@@ -81,11 +89,12 @@ function registerTalentSocket(io) {
 
       socket.talent = {
         id: talent.id,
-        name: talent.full_name,
+        name: [talent.first_name, talent.last_name].filter(Boolean).join(' ').trim(),
         agent_id: talent.agent_id || null,
         workflow_id: talent.workflow_id || null,
         device_id: device.device_id || null,
         device_row_id: device.id,
+        login_id: decoded?.login_id ? Number(decoded.login_id) : (talent.login_id ? Number(talent.login_id) : null),
       };
       return next();
     } catch (err) {
@@ -103,6 +112,187 @@ function registerTalentSocket(io) {
       talent_name: talent.name,
       device_id: talent.device_id,
     });
+
+    // Switch the connected talent session to another accessible profile
+    async function handleAccountSwitch(params = {}, ack) {
+      const cb = typeof params === 'function' ? params : ack;
+      const body = typeof params === 'object' && params !== null ? params : {};
+      const respond = (payload) => {
+        if (typeof cb === 'function') cb(payload);
+        else socket.emit('account:switched', payload);
+      };
+
+      try {
+        const targetRaw = body.talent_id
+          ?? body.account_id
+          ?? body.profile_id
+          ?? body.talent_ref
+          ?? body.ref_id
+          ?? body.id;
+        if (targetRaw === undefined || targetRaw === null || String(targetRaw).trim() === '') {
+          respond({ success: false, message: 'talent_id or talent_ref is required.' });
+          return;
+        }
+
+        const targetStr = String(targetRaw).trim();
+        const targetTalentId = /^\d+$/.test(targetStr)
+          ? Number(targetStr)
+          : resolveTalentId(targetStr);
+        if (!targetTalentId) {
+          respond({ success: false, message: 'Invalid talent reference.' });
+          return;
+        }
+
+        const currentTalentId = Number(talent.id);
+        let loginId = talent.login_id ? Number(talent.login_id) : null;
+        if (!loginId) {
+          const currentRow = await Talent.findByPk(currentTalentId, {
+            attributes: ['id', 'login_id'],
+          });
+          loginId = currentRow?.login_id ? Number(currentRow.login_id) : null;
+        }
+        if (!loginId) {
+          respond({ success: false, message: 'Unable to resolve account session.' });
+          return;
+        }
+
+        const login = await TalentLogin.findByPk(loginId);
+        if (!login || !login.is_active) {
+          respond({ success: false, message: 'Account is inactive.' });
+          return;
+        }
+
+        const accessible = await getAccessibleTalentAccounts(login.id, currentTalentId);
+        const target = accessible.all.find((row) => Number(row.id) === Number(targetTalentId));
+        if (!target) {
+          respond({ success: false, message: 'This profile is not linked to your account.' });
+          return;
+        }
+        if (Number(target.id) === currentTalentId) {
+          respond({ success: false, message: 'You are already using this profile.' });
+          return;
+        }
+
+        const primaryTalentId = accessible.primary
+          ? Number(accessible.primary.id)
+          : Number(target.id);
+        const accessToken = signAccessToken({
+          userId: target.id,
+          userType: 'talent',
+          claims: {
+            email: target.email,
+            login_id: login.id,
+            primary_talent_id: primaryTalentId,
+            switched_from_talent_id: currentTalentId,
+          },
+        });
+
+        const device = talent.device_row_id ? await Device.findByPk(talent.device_row_id) : null;
+        if (!device || !device.is_active) {
+          respond({ success: false, message: 'Active device session not found.' });
+          return;
+        }
+
+        await device.update({
+          user_id: target.id,
+          access_token: accessToken,
+          is_active: true,
+          last_login_at: new Date(),
+        });
+        await login.update({ token: accessToken });
+
+        const oldRoom = `talent:${currentTalentId}`;
+        socket.leave(oldRoom);
+
+        // Mutate the shared object so every existing socket handler uses the switched profile.
+        talent.id = target.id;
+        talent.name = [target.first_name, target.last_name].filter(Boolean).join(' ').trim();
+        talent.agent_id = target.agent_id || null;
+        talent.workflow_id = target.workflow_id || null;
+        talent.login_id = login.id;
+
+        const newRoom = `talent:${talent.id}`;
+        socket.join(newRoom);
+
+        const after = await getAccessibleTalentAccounts(login.id, target.id);
+        const payload = {
+          success: true,
+          switched: true,
+          talent: target.toJSON(),
+          accounts: after.accounts.map((row) => row.toJSON()),
+          access_token: accessToken,
+          device: device.toJSON(),
+          room: newRoom,
+          previous_talent_id: currentTalentId,
+        };
+        respond(payload);
+      } catch (err) {
+        console.error('[talentSocket] account:switch error:', err?.message || err);
+        respond({ success: false, message: err?.message || 'Failed to switch profile.' });
+      }
+    }
+
+    socket.on('account:switch', handleAccountSwitch);
+    socket.on('profile:switch', handleAccountSwitch);
+
+    // Fetch full profile of the currently connected talent plus linked accounts.
+    async function handleProfileGet(params = {}, ack) {
+      const cb = typeof params === 'function' ? params : ack;
+      try {
+        const fullTalent = await Talent.findByPk(talent.id, {
+          include: [
+            { model: User, as: 'agent', attributes: ['id', 'first_name', 'last_name', 'email', 'type', 'profile_photo'] },
+            { model: Workflow, as: 'workflow', attributes: ['id', 'name', 'status'] },
+            { model: Phase, as: 'current_phase', attributes: ['id', 'name', 'sort_order'] },
+            { model: Stage, as: 'current_stage', attributes: ['id', 'name', 'sort_order', 'agent_id'] },
+          ],
+        });
+        if (!fullTalent) {
+          if (typeof cb === 'function') cb({ success: false, message: 'Talent not found.' });
+          return;
+        }
+
+        let loginId = talent.login_id ? Number(talent.login_id) : null;
+        if (!loginId && fullTalent.login_id) {
+          loginId = Number(fullTalent.login_id);
+        }
+
+        let accounts = [];
+        if (loginId) {
+          const accessible = await getAccessibleTalentAccounts(loginId, fullTalent.id);
+          accounts = accessible.accounts.map((row) => row.toJSON());
+        }
+
+        const baseUrl = getBaseUrlFromSocket(socket);
+        const talentJson = fullTalent.toJSON();
+        talentJson.ref_id = encodeTalentRef(fullTalent.id);
+        talentJson.workflow_ref = talentJson.ref_id;
+        talentJson.profile_photo_url = talentJson.profile_photo
+          ? (/^https?:\/\//i.test(talentJson.profile_photo)
+            ? talentJson.profile_photo
+            : `${baseUrl}/storage/${talentJson.profile_photo}`)
+          : null;
+        if (talentJson.agent?.profile_photo) {
+          talentJson.agent.profile_photo_url = /^https?:\/\//i.test(talentJson.agent.profile_photo)
+            ? talentJson.agent.profile_photo
+            : `${baseUrl}/storage/${talentJson.agent.profile_photo}`;
+        }
+
+        if (typeof cb === 'function') {
+          cb({ success: true, talent: talentJson, accounts });
+        } else {
+          socket.emit('profile:get:response', { success: true, talent: talentJson, accounts });
+        }
+      } catch (err) {
+        console.error('[talentSocket] profile:get error:', err?.message || err);
+        const errRes = { success: false, message: err?.message || 'Failed to load profile.' };
+        if (typeof cb === 'function') cb(errRes);
+        else socket.emit('profile:get:response', errRes);
+      }
+    }
+
+    socket.on('profile:get', handleProfileGet);
+    socket.on('talent:profile:get', handleProfileGet);
 
     socket.on('ping', (ack) => {
       const payload = { ok: true, timestamp: Date.now(), talent_id: talent.id };
@@ -347,6 +537,17 @@ function registerTalentSocket(io) {
             cb({
               success: false,
               message: `Please complete "${blockingStep?.title || 'the previous step'}" first.`,
+            });
+          }
+          return;
+        }
+
+        if (isRecordWaitingForAdmin(record)) {
+          await t.rollback();
+          if (typeof cb === 'function') {
+            cb({
+              success: false,
+              message: 'Your agency has not provided the required information/documents for this step yet.',
             });
           }
           return;

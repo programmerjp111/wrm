@@ -1,34 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import Badge from '../../components/common/Badge';
 import Modal from '../../components/modals/Modal';
 import SubmissionReviewModal from '../talent/SubmissionReviewModal';
-import { stepKinds, stepActors } from '../../mock/workflow';
-import { reminderStages, unreadMessages } from '../../mock/tasks';
+import AdminActionModal from '../talent/AdminActionModal';
+import { useAuth } from '../../context/AuthContext';
+import { useWorkflowSocket } from '../../context/SocketContext';
+import { toasts } from '../../utils/toasts';
 
 const TABS = [
-  { key: 'all', label: 'All' },
-  { key: 'talent_action', label: 'Talent Actions' },
-  { key: 'approvals', label: 'Approvals' },
-  { key: 'attendance', label: 'Attendance' },
-  { key: 'uploads', label: 'Uploads' },
-  { key: 'payments', label: 'Payments' },
+  { key: 'all', label: 'All', countKey: 'pending' },
+  { key: 'info_required', label: 'Info Required', countKey: 'info_required' },
+  { key: 'documents', label: 'Documents', countKey: 'documents' },
+  { key: 'approvals', label: 'Approvals', countKey: 'approvals' },
+  { key: 'attendance', label: 'Attendance', countKey: 'attendance' },
+  { key: 'agent_actions', label: 'Agent Actions', countKey: 'agent_actions' },
+  { key: 'blocked', label: 'Blocked', countKey: 'blocked' },
+  { key: 'rejected', label: 'Rejected', countKey: 'rejected' },
+  { key: 'completed', label: 'Completed', countKey: 'completed' },
 ];
 
-const CATEGORY_STYLE = {
-  talent_action: { icon: '★', tone: 'primary' },
-  approvals: { icon: '✓', tone: 'info' },
-  attendance: { icon: 'A', tone: 'secondary' },
-  uploads: { icon: '↑', tone: 'warning' },
-  payments: { icon: '$', tone: 'success' },
+const CATEGORY_META = {
+  info_required: { icon: 'i', tone: 'primary', label: 'Info Required' },
+  documents: { icon: '↑', tone: 'warning', label: 'Upload Documents' },
+  approvals: { icon: '✓', tone: 'info', label: 'Approval' },
+  attendance: { icon: 'A', tone: 'secondary', label: 'Attendance' },
+  agent_actions: { icon: '★', tone: 'primary', label: 'Agent Action' },
+  blocked: { icon: '…', tone: 'secondary', label: 'Blocked' },
+  rejected: { icon: '!', tone: 'danger', label: 'Rejected' },
+  completed: { icon: '✓', tone: 'success', label: 'Completed' },
 };
 
 const STATUS_META = {
   pending: { label: 'Pending', tone: 'warning' },
   in_progress: { label: 'In Progress', tone: 'primary' },
-  completed: { label: 'Completed', tone: 'success' },
+  submitted: { label: 'Submitted', tone: 'info' },
+  pending_approval: { label: 'Pending Approval', tone: 'warning' },
+  resubmitted: { label: 'Resubmitted', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
+  changes_requested: { label: 'Changes Requested', tone: 'warning' },
+  assigned: { label: 'Assigned', tone: 'secondary' },
 };
 
 function formatDue(dueDate) {
@@ -42,129 +55,151 @@ function formatDue(dueDate) {
   return { text: due.toLocaleDateString(), tone: 'muted' };
 }
 
+function categoryOf(task) {
+  if (task.category === 'completed') return 'completed';
+  if (task.category === 'rejected') return 'rejected';
+  if (task.admin_action_pending && task.locked) return 'blocked';
+  return task.category || 'agent_actions';
+}
+
+function cleanText(html) {
+  if (!html) return '';
+  return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export default function Tasks() {
+  const navigate = useNavigate();
+  const { auth } = useAuth();
+  const user = auth?.user;
+  const isAgent = user?.type === 'agent';
+
   const [activeTab, setActiveTab] = useState('all');
-  const [actorFilter, setActorFilter] = useState('all');
   const [tasks, setTasks] = useState([]);
   const [counts, setCounts] = useState({
-    all: 0,
-    talent_action: 0,
+    pending: 0,
+    info_required: 0,
+    documents: 0,
     approvals: 0,
     attendance: 0,
-    uploads: 0,
-    payments: 0,
-    pending: 0,
+    agent_actions: 0,
+    blocked: 0,
+    rejected: 0,
+    completed: 0,
   });
+  const [allTasks, setAllTasks] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
   const [selectedTask, setSelectedTask] = useState(null);
   const [reviewRecord, setReviewRecord] = useState(null);
-  const [updatingId, setUpdatingId] = useState(null);
+  const [actionRecord, setActionRecord] = useState(null);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
-      if (activeTab !== 'all') params.set('category', activeTab);
-      if (actorFilter !== 'all') params.set('actor', actorFilter);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`/api/tasks${qs}`);
+      const params = new URLSearchParams({ status: activeTab === 'completed' ? 'completed' : 'all' });
+      if (isAgent && user?.id) params.set('agent_id', user.id);
+      if (activeTab === 'blocked') params.set('status', 'blocked');
+      if (search.trim()) params.set('search', search.trim());
+      const res = await fetch(`/api/admin-tasks?${params.toString()}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.message || `Failed to load tasks (${res.status})`);
       }
       const data = await res.json();
-      setTasks(data.tasks || []);
-      if (data.counts) setCounts(data.counts);
+      const rows = Array.isArray(data.tasks) ? data.tasks : [];
+      const normalized = rows
+        .filter((t) => {
+          if (activeTab === 'completed') return t.category === 'completed';
+          return t.category !== 'completed';
+        })
+        .map((t) => {
+          const cat = categoryOf(t);
+          return { ...t, ui_category: cat };
+        });
+      setAllTasks(normalized);
+      if (data.counts) {
+        setCounts({
+          pending: data.counts.pending ?? 0,
+          info_required: data.counts.info_required ?? 0,
+          documents: data.counts.documents ?? 0,
+          approvals: data.counts.approvals ?? 0,
+          attendance: data.counts.attendance ?? 0,
+          agent_actions: data.counts.agent_actions ?? 0,
+          blocked: data.counts.blocked ?? 0,
+          rejected: data.counts.rejected ?? 0,
+          completed: data.counts.completed ?? 0,
+        });
+      }
     } catch (err) {
       setError(err.message || 'Unable to load tasks');
     } finally {
       setLoading(false);
     }
-  }, [activeTab, actorFilter]);
+  }, [activeTab, isAgent, user?.id, search]);
 
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
 
-  async function handleGenerateFromSteps() {
-    setGenerating(true);
-    setError('');
-    try {
-      const res = await fetch('/api/tasks/generate-from-steps', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || 'Failed to generate tasks from steps');
-      }
-      await loadTasks();
-    } catch (err) {
-      setError(err.message || 'Failed to generate tasks from steps');
-    } finally {
-      setGenerating(false);
+  useWorkflowSocket(() => {
+    loadTasks();
+  });
+
+  useEffect(() => {
+    if (activeTab === 'all') {
+      setTasks(allTasks.filter((t) => t.admin_action_pending && !t.locked).concat(
+        allTasks.filter((t) => !(t.admin_action_pending && !t.locked))
+      ));
+    } else if (activeTab === 'blocked') {
+      setTasks(allTasks.filter((t) => t.ui_category === 'blocked'));
+    } else if (activeTab === 'rejected') {
+      setTasks(allTasks.filter((t) => t.ui_category === 'rejected'));
+    } else if (activeTab === 'completed') {
+      setTasks(allTasks.filter((t) => t.ui_category === 'completed'));
+    } else {
+      setTasks(allTasks.filter((t) => t.ui_category === activeTab));
     }
+  }, [allTasks, activeTab]);
+
+  async function handleTaskSaved() {
+    await loadTasks();
   }
 
-  async function handleStatusChange(task, nextStatus) {
-    setUpdatingId(task.id);
-    setError('');
-    try {
-      const res = await fetch(`/api/tasks/${task.id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || 'Failed to update task');
-      }
-      const updated = await res.json();
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      if (selectedTask?.id === updated.id) setSelectedTask(updated);
-      await loadTasks();
-    } catch (err) {
-      setError(err.message || 'Failed to update task');
-    } finally {
-      setUpdatingId(null);
-    }
+  function openTalentWorkflow(task) {
+    if (task.talent_ref) navigate(`/talents-journey/${task.talent_ref}`);
   }
 
   const queueItems = [
-    { label: 'Talent Actions', value: counts.talent_action ?? 0 },
-    { label: 'Approvals', value: counts.approvals ?? 0 },
-    { label: 'Attendance to mark', value: counts.attendance ?? 0 },
-    { label: 'Uploads to review', value: counts.uploads ?? 0 },
-    { label: 'Payments', value: counts.payments ?? 0 },
+    { label: 'Pending admin actions', value: counts.pending },
+    { label: 'Information required', value: counts.info_required },
+    { label: 'Documents to upload', value: counts.documents },
+    { label: 'Approvals waiting', value: counts.approvals },
+    { label: 'Attendance to mark', value: counts.attendance },
+    { label: 'Other agent actions', value: counts.agent_actions },
+    { label: 'Blocked (previous step)', value: counts.blocked },
+    { label: 'Rejected (with talent)', value: counts.rejected },
+    { label: 'Completed', value: counts.completed },
   ];
 
   return (
     <div>
       <PageHeader
         title="Tasks"
-        description="Only your assigned talent · talent actions & agent tasks generated from workflow steps"
+        description="Everything waiting on you across your assigned talent's workflows — provide info, upload documents, review submissions, mark attendance, and complete agent steps."
         actions={
           <div className="d-flex align-items-center gap-2">
-            <select
-              className="form-select form-select-solid form-select-sm w-auto"
-              value={actorFilter}
-              onChange={(e) => setActorFilter(e.target.value)}
-            >
-              <option value="all">All actors</option>
-              <option value="talent">Talent actions</option>
-              <option value="agent">Agent actions</option>
-            </select>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={handleGenerateFromSteps}
-              disabled={generating}
-            >
-              {generating ? 'Syncing...' : 'Sync from Steps'}
+            <input
+              type="text"
+              className="form-control form-control-sm"
+              style={{ minWidth: 220 }}
+              placeholder="Search talent, step, stage…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <button type="button" className="btn btn-sm btn-light" onClick={loadTasks}>
+              Refresh
             </button>
           </div>
         }
@@ -177,106 +212,117 @@ export default function Tasks() {
         </div>
       )}
 
-      <ul className="nav nav-pills mb-6">
+      <div className="d-flex flex-wrap gap-2 mb-6">
         {TABS.map((tab) => (
-          <li className="nav-item" key={tab.key}>
-            <button
-              type="button"
-              className={`nav-link btn btn-sm ${activeTab === tab.key ? 'btn-dark' : 'btn-light'} me-2`}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.label} {counts[tab.key] ?? 0}
-            </button>
-          </li>
+          <button
+            key={tab.key}
+            type="button"
+            className={`btn btn-sm ${activeTab === tab.key ? 'btn-dark' : 'btn-light'}`}
+            onClick={() => setActiveTab(tab.key)}
+          >
+            {tab.label}
+            <span className="ms-1 opacity-75">({counts[tab.countKey] ?? 0})</span>
+          </button>
         ))}
-      </ul>
+      </div>
 
       <div className="row g-4">
         <div className="col-lg-8">
           <div className="card">
             <div className="card-body">
               {loading && (
-                <div className="text-muted text-center py-8">Loading tasks...</div>
+                <div className="text-muted text-center py-8">Loading tasks…</div>
               )}
               {!loading && tasks.length === 0 && (
                 <div className="text-muted text-center py-8">
-                  No tasks in this category. Click <strong>Sync from Steps</strong> to generate tasks from workflow steps.
+                  No admin actions in this category right now.
                 </div>
               )}
               {!loading && tasks.map((t) => {
-                const style = CATEGORY_STYLE[t.category] || CATEGORY_STYLE.talent_action;
+                const meta = CATEGORY_META[t.ui_category] || CATEGORY_META.agent_actions;
                 const due = formatDue(t.due_date);
-                const statusMeta = STATUS_META[t.status] || STATUS_META.pending;
-                const actorMeta = stepActors[t.actor];
-                const stepKindMeta = stepKinds[t.step_type];
-                const isDone = ['completed', 'approved', 'rejected'].includes(t.status);
-                const nextStatus = t.category === 'approvals' ? 'approved' : 'completed';
+                const statusMeta = STATUS_META[t.submission_status] || STATUS_META.pending;
+                const isCompletedTask = t.ui_category === 'completed';
+                const isApprovalSubmission = t.category === 'approvals';
+                const canAct = !isCompletedTask && t.admin_action_required && !t.locked;
 
                 return (
                   <div
-                    key={t.id}
-                    className="d-flex align-items-center py-3 border-bottom border-secondary border-opacity-25 gap-3"
+                    key={t.record_id}
+                    className="d-flex align-items-start py-3 border-bottom border-secondary border-opacity-25 gap-3"
                   >
                     <span
-                      className={`symbol symbol-40px symbol-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0 bg-light-${style.tone}`}
+                      className={`symbol symbol-40px symbol-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0 bg-light-${meta.tone}`}
                     >
-                      {style.icon}
+                      {meta.icon}
                     </span>
                     <div className="flex-grow-1 min-w-0">
                       <div className="d-flex align-items-center gap-2 flex-wrap">
                         <span className="fw-semibold text-dark">{t.title}</span>
-                        {t.talent_name && <Badge tone="info">{t.talent_name}</Badge>}
-                        {actorMeta && <Badge tone={actorMeta.tone}>{actorMeta.label}</Badge>}
+                        {t.talent_name && (
+                          <Badge tone="info">{t.talent_name}</Badge>
+                        )}
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
                         <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                       </div>
                       <div className="text-muted fs-7 mt-1">
-                        {t.stage?.name ? `${t.stage.name} · ` : ''}
-                        {stepKindMeta?.label || t.step_type}
-                        {t.description ? ` — ${t.description}` : ''}
+                        {t.workflow_name ? `${t.workflow_name} · ` : ''}
+                        {t.phase_name ? `${t.phase_name} · ` : ''}
+                        {t.stage_name || '—'}
+                        {t.step_type ? ` · ${t.step_type.replace(/_/g, ' ')}` : ''}
                       </div>
+                      {t.description && (
+                        <div className="text-muted fs-8 mt-1 text-truncate" style={{ maxWidth: 520 }}>
+                          {cleanText(t.description)}
+                        </div>
+                      )}
+                      {t.locked && t.blocked_by_step && (
+                        <div className="text-warning fs-8 mt-1">
+                          Blocked — complete "{t.blocked_by_step.title}" first
+                        </div>
+                      )}
+                      {t.rejection_reason && (
+                        <div className="text-danger fs-8 mt-1">
+                          Rejected: {t.rejection_reason}
+                        </div>
+                      )}
                     </div>
                     <span className={`fs-7 fw-semibold flex-shrink-0 text-${due.tone === 'muted' ? 'muted' : due.tone}`}>
                       {due.text}
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-light flex-shrink-0"
-                      onClick={() => setSelectedTask(t)}
-                    >
-                      Open
-                    </button>
-                    {!isDone && (
-                      t.step_type === 'agent_approval' ? (
-                        ['submitted', 'pending_approval', 'resubmitted'].includes(t.submission_status) ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-light-primary flex-shrink-0"
-                            onClick={() => setReviewRecord(t)}
-                          >
-                            Ready to Approve
-                          </button>
-                        ) : (
-                          <Badge tone="secondary">Waiting for Talent Submission</Badge>
-                        )
-                      ) : t.talent_id ? (
+                    <div className="d-flex flex-column gap-1 flex-shrink-0">
+                      {canAct && (
                         <button
                           type="button"
-                          className="btn btn-sm btn-light-primary flex-shrink-0"
-                          onClick={() => setReviewRecord(t)}
+                          className="btn btn-sm btn-light-primary"
+                          onClick={() => {
+                            if (isApprovalSubmission) {
+                              setReviewRecord(t);
+                            } else {
+                              setActionRecord(t);
+                            }
+                          }}
                         >
-                          Review
+                          {t.admin_action_label || 'Open'}
                         </button>
-                      ) : (
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-light"
+                        onClick={() => setSelectedTask(t)}
+                      >
+                        Details
+                      </button>
+                      {t.talent_ref && (
                         <button
                           type="button"
-                          className="btn btn-sm btn-light-primary flex-shrink-0"
-                          disabled={updatingId === t.id}
-                          onClick={() => handleStatusChange(t, nextStatus)}
+                          className="btn btn-sm btn-light"
+                          onClick={() => openTalentWorkflow(t)}
                         >
-                          {updatingId === t.id ? '...' : (t.action_label || 'Complete')}
+                          Journey
                         </button>
-                      )
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -298,34 +344,6 @@ export default function Tasks() {
               ))}
             </div>
           </div>
-
-          <div className="card mb-4">
-            <div className="card-header">
-              <h3 className="card-title fw-bold">Send a Reminder</h3>
-            </div>
-            <div className="card-body pt-2">
-              <select className="form-select form-select-solid mb-4">
-                {reminderStages.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-              <button type="button" className="btn btn-primary w-100">Send reminder</button>
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title fw-bold">Unread Talent Messages</h3>
-            </div>
-            <div className="card-body pt-2">
-              {unreadMessages.map((m) => (
-                <div key={m.name} className="mb-3">
-                  <div className="fw-semibold text-dark fs-7">{m.name}</div>
-                  <div className="text-muted fs-8">{m.text}</div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
 
@@ -337,34 +355,21 @@ export default function Tasks() {
         footer={
           selectedTask && (
             <>
-              {selectedTask.status !== 'approved' && selectedTask.category === 'approvals' && (
-                <button
-                  type="button"
-                  className="btn btn-success"
-                  disabled={updatingId === selectedTask.id}
-                  onClick={() => handleStatusChange(selectedTask, 'approved')}
-                >
-                  Approve
-                </button>
-              )}
-              {selectedTask.status !== 'completed' && selectedTask.category !== 'approvals' && (
+              {selectedTask.admin_action_required && !selectedTask.locked && selectedTask.category !== 'completed' && (
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={updatingId === selectedTask.id}
-                  onClick={() => handleStatusChange(selectedTask, 'completed')}
+                  onClick={() => {
+                    const target = selectedTask;
+                    setSelectedTask(null);
+                    if (selectedTask.category === 'approvals') {
+                      setReviewRecord(target);
+                    } else {
+                      setActionRecord(target);
+                    }
+                  }}
                 >
-                  Mark Completed
-                </button>
-              )}
-              {selectedTask.status !== 'rejected' && selectedTask.category === 'approvals' && (
-                <button
-                  type="button"
-                  className="btn btn-light-danger"
-                  disabled={updatingId === selectedTask.id}
-                  onClick={() => handleStatusChange(selectedTask, 'rejected')}
-                >
-                  Reject
+                  {selectedTask.admin_action_label || 'Open Action'}
                 </button>
               )}
               <button type="button" className="btn btn-light" onClick={() => setSelectedTask(null)}>
@@ -377,37 +382,47 @@ export default function Tasks() {
         {selectedTask && (
           <div className="d-flex flex-column gap-3">
             <div className="d-flex gap-2 flex-wrap">
-              <Badge tone={stepActors[selectedTask.actor]?.tone || 'primary'}>
-                {stepActors[selectedTask.actor]?.label || selectedTask.actor}
+              <Badge tone={CATEGORY_META[selectedTask.ui_category]?.tone || 'primary'}>
+                {CATEGORY_META[selectedTask.ui_category]?.label || selectedTask.category}
               </Badge>
-              <Badge tone="info">
-                {stepKinds[selectedTask.step_type]?.label || selectedTask.step_type}
-              </Badge>
-              <Badge tone={STATUS_META[selectedTask.status]?.tone || 'warning'}>
-                {STATUS_META[selectedTask.status]?.label || selectedTask.status}
+              <Badge tone="info">{String(selectedTask.step_type || '').replace(/_/g, ' ')}</Badge>
+              <Badge tone={STATUS_META[selectedTask.submission_status]?.tone || 'warning'}>
+                {STATUS_META[selectedTask.submission_status]?.label || selectedTask.submission_status}
               </Badge>
             </div>
 
-            {selectedTask.talent_name && (
-              <div>
-                <div className="text-muted fs-8">Talent</div>
-                <div className="fw-semibold">{selectedTask.talent_name}</div>
-              </div>
-            )}
+            <div>
+              <div className="text-muted fs-8">Talent</div>
+              <div className="fw-semibold">{selectedTask.talent_name || '—'}</div>
+            </div>
 
             <div>
               <div className="text-muted fs-8">Workflow / Stage</div>
               <div className="fw-semibold">
-                {selectedTask.workflow?.name ? `${selectedTask.workflow.name} · ` : ''}
-                {selectedTask.phase?.name ? `${selectedTask.phase.name} · ` : ''}
-                {selectedTask.stage?.name || `Stage #${selectedTask.stage_id}`}
+                {selectedTask.workflow_name ? `${selectedTask.workflow_name} · ` : ''}
+                {selectedTask.phase_name ? `${selectedTask.phase_name} · ` : ''}
+                {selectedTask.stage_name || '—'}
               </div>
             </div>
 
             {selectedTask.description && (
               <div>
                 <div className="text-muted fs-8">Details</div>
-                <div className="text-dark">{selectedTask.description}</div>
+                <div className="text-dark">{cleanText(selectedTask.description)}</div>
+              </div>
+            )}
+
+            {selectedTask.metadata?.admin_notes && (
+              <div>
+                <div className="text-muted fs-8">Agent Notes</div>
+                <div className="text-dark">{selectedTask.metadata.admin_notes}</div>
+              </div>
+            )}
+
+            {selectedTask.rejection_reason && (
+              <div>
+                <div className="text-muted fs-8">Rejection Reason</div>
+                <div className="text-danger">{selectedTask.rejection_reason}</div>
               </div>
             )}
 
@@ -423,7 +438,22 @@ export default function Tasks() {
         open={!!reviewRecord}
         record={reviewRecord}
         onClose={() => setReviewRecord(null)}
-        onReviewed={() => loadTasks()}
+        onReviewed={() => {
+          setReviewRecord(null);
+          handleTaskSaved();
+          toasts.success('Review saved.');
+        }}
+      />
+
+      <AdminActionModal
+        open={!!actionRecord}
+        record={actionRecord}
+        talentId={actionRecord?.talent_id}
+        actionType={actionRecord?.admin_action_type}
+        onClose={() => setActionRecord(null)}
+        onSaved={() => {
+          loadTasks();
+        }}
       />
     </div>
   );

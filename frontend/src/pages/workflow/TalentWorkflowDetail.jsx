@@ -3,11 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import Avatar from '../../components/common/Avatar';
 import Badge from '../../components/common/Badge';
-import Modal from '../../components/modals/Modal';
 import SubmissionReviewModal from '../talent/SubmissionReviewModal';
+import AdminActionModal from '../talent/AdminActionModal';
 import { useSocket, useWorkflowSocket } from '../../context/SocketContext';
 import { useAuth } from '../../context/AuthContext';
 import { toasts } from '../../utils/toasts';
+import { talentFullName } from '../../utils/talent';
 
 const STAGE_STATUS_TONE = {
   completed: 'success',
@@ -62,9 +63,7 @@ export default function TalentWorkflowDetail() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [reviewRecord, setReviewRecord] = useState(null);
-  const [accessModal, setAccessModal] = useState(null);
-  const [accessFieldsDraft, setAccessFieldsDraft] = useState([]);
-  const [accessSaving, setAccessSaving] = useState(false);
+  const [adminActionRecord, setAdminActionRecord] = useState(null);
   const [expandedAudits, setExpandedAudits] = useState({});
   const [collapsedSteps, setCollapsedSteps] = useState({});
   const [syncing, setSyncing] = useState(false);
@@ -120,56 +119,6 @@ export default function TalentWorkflowDetail() {
     }
   }
 
-  const openProvideAccessModal = (proc, rec) => {
-    const existingFields =
-      (Array.isArray(rec?.submission_data?.accessFields) && rec.submission_data.accessFields) ||
-      (Array.isArray(proc?.settings?.accessFields) && proc.settings.accessFields) ||
-      [];
-    const filteredFields = existingFields.filter((f) => !/^contact$/i.test(String(f?.name || '').trim()));
-    const isShootStep = /photographer|shoot/i.test(`${proc?.title || ''} ${proc?.content || ''}`);
-    const initialFields = filteredFields.length > 0
-      ? filteredFields.map((f, idx) => ({
-          id: f.id || `f-${idx + 1}`,
-          name: f.name || `Field ${idx + 1}`,
-          type: f.type || 'text',
-          value: f.value != null ? String(f.value) : '',
-        }))
-      : [
-          { id: 'f1', name: 'Date & Time', type: 'text', value: '' },
-          { id: 'f2', name: 'Location', type: 'text', value: '' },
-          ...(isShootStep ? [{ id: 'f3', name: 'Photographer', type: 'text', value: '' }] : []),
-        ];
-    setAccessFieldsDraft(initialFields);
-    setAccessModal({ proc, rec });
-  };
-
-  const handleSaveProvideAccess = async () => {
-    if (!accessModal?.rec?.id || !data?.talent?.id) return;
-    setAccessSaving(true);
-    try {
-      const providedByName = `${user?.first_name || ''} ${user?.last_name || ''}`.trim() || user?.email || 'Agent';
-      const res = await fetch(`/api/talents/${data.talent.id}/records/${accessModal.rec.id}/provide-access`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          access_fields: accessFieldsDraft,
-          provided_by: user?.id || null,
-          provided_by_name: providedByName,
-          provided_by_role: user?.type || 'agent',
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.message || 'Failed to save session details.');
-      toasts.success('Session details saved and sent to talent.');
-      setAccessModal(null);
-      loadDetail();
-    } catch (err) {
-      toasts.error(err.message || 'Failed to save session details.');
-    } finally {
-      setAccessSaving(false);
-    }
-  };
-
   function toggleStep(stageId) {
     setCollapsedSteps((prev) => ({ ...prev, [stageId]: !prev[stageId] }));
   }
@@ -197,11 +146,12 @@ export default function TalentWorkflowDetail() {
 
   const { talent, summary, workflow, activities = [] } = data;
   const wfStatusMeta = WORKFLOW_STATUS_META[summary.workflow_status] || WORKFLOW_STATUS_META.not_started;
+  const displayName = talentFullName(talent);
 
   return (
     <div>
       <PageHeader
-        title={`${talent.full_name} — Journey`}
+        title={`${displayName} — Journey`}
         description={workflow ? `${workflow.name} · ${summary.completed_processes} of ${summary.total_processes} processes completed` : 'No workflow assigned'}
         actions={
           <div className="d-flex align-items-center gap-2">
@@ -231,10 +181,10 @@ export default function TalentWorkflowDetail() {
         <div className="card-body">
           <div className="d-flex flex-wrap align-items-center justify-content-between gap-4">
             <div className="d-flex align-items-center gap-3">
-              <Avatar name={talent.full_name} src={talent.profile_photo_url} size={52} />
+              <Avatar name={displayName} src={talent.profile_photo_url} size={52} />
               <div>
                 <div className="d-flex align-items-center gap-2">
-                  <h4 className="fw-bold mb-0 text-dark">{talent.full_name}</h4>
+                  <h4 className="fw-bold mb-0 text-dark">{displayName}</h4>
                   <Badge tone={wfStatusMeta.tone}>{wfStatusMeta.label}</Badge>
                 </div>
                 <div className="text-muted fs-7">
@@ -335,9 +285,6 @@ export default function TalentWorkflowDetail() {
                             });
                           });
 
-                          const hasStageAgentApproval = allProcesses.some(
-                            (p) => p.type === 'agent_approval' || p.type === 'mark_attendance'
-                          );
                           const stageSubmissionSource =
                             allProcesses.find(
                               (p) =>
@@ -420,14 +367,6 @@ export default function TalentWorkflowDetail() {
                                   <div className="text-muted fs-8 px-2">No processes configured for this step.</div>
                                 ) : (
                                   groupedSections.map((grp, grpIdx) => {
-                                    const talentStepsInGroup = grp.items.filter(
-                                      (p) => !(p.actor === 'agent' || p.type === 'agent_approval' || p.type === 'mark_attendance')
-                                    );
-                                    const hasTalentSubmittedInGroup =
-                                      talentStepsInGroup.length === 0 ||
-                                      talentStepsInGroup.some((p) =>
-                                        ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(p.record?.submission_status)
-                                      );
                                     const completedInGroup = grp.items.filter(
                                       (p) =>
                                         p.record?.approval_status === 'approved' ||
@@ -456,6 +395,8 @@ export default function TalentWorkflowDetail() {
                                           const isAssignAgent = proc.type === 'assign_agent';
                                           const isProvideAccess = proc.type === 'provide_access';
                                           const isAgentApproval = proc.type === 'agent_approval';
+                                          const isViewResources = proc.type === 'view_resources';
+                                          const isCompletableAgentStep = isAgentProc && !isMarkAttendance && !isAssignAgent && !isAgentApproval;
                                           const requiresApproval = rec
                                             ? rec.approval_status !== 'not_required'
                                             : Boolean(proc.settings?.needsAgentApproval ?? proc.settings?.requireAgentApproval ?? !['view_content', 'provide_access', 'view_resources', 'calendly', 'vimeo'].includes(proc.type));
@@ -467,6 +408,9 @@ export default function TalentWorkflowDetail() {
                                             (Array.isArray(proc.settings?.accessFields) && proc.settings.accessFields) ||
                                             [];
                                           const hasProvidedAccessValues = accessFields.some((f) => String(f?.value || '').trim() !== '');
+                                          const adminAttachments = Array.isArray(rec?.metadata?.attachments)
+                                            ? rec.metadata.attachments
+                                            : (Array.isArray(rec?.admin_files) ? rec.admin_files : []);
                                           const isStepCompleteInGroup = (item) => {
                                             const r = item?.record;
                                             if (!r) return false;
@@ -474,48 +418,60 @@ export default function TalentWorkflowDetail() {
                                             if (['calendly', 'view_content', 'provide_access', 'view_resources', 'vimeo'].includes(item.type)) {
                                               return r.submission_status === 'submitted' || r.submission_status === 'approved';
                                             }
+                                            // Submission whose approval is delegated to the immediately following agent_approval step
+                                            const itemIdxInGroup = grp.items.findIndex((other) => other.id === item.id);
+                                            const nextItemInGroup = itemIdxInGroup >= 0 ? grp.items[itemIdxInGroup + 1] : null;
+                                            if (
+                                              ['sign_document', 'upload_files', 'complete_quiz', 'talent_confirmation'].includes(item.type)
+                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(r.submission_status)
+                                              && nextItemInGroup?.type === 'agent_approval'
+                                            ) {
+                                              return true;
+                                            }
                                             return false;
                                           };
                                           const isLockedInGroup =
                                             procIdx > 0 && grp.items.slice(0, procIdx).some((prev) => !isStepCompleteInGroup(prev));
+                                          const isOpen = Boolean(
+                                            rec &&
+                                            rec.approval_status !== 'approved' &&
+                                            rec.status !== 'completed' &&
+                                            stage.journey_status === 'in_progress'
+                                          );
+                                          const isAdminActionable = isOpen && !isLockedInGroup;
 
-                                          const canProvideAccess =
-                                            !isLockedInGroup &&
-                                            rec &&
+                                          const needsAdminInfo =
                                             isProvideAccess &&
-                                            stage.journey_status === 'in_progress' &&
-                                            rec.approval_status !== 'approved' &&
-                                            rec.status !== 'completed';
-                                          const canMarkAttendance =
-                                            !isLockedInGroup &&
-                                            rec &&
-                                            isMarkAttendance &&
-                                            stage.journey_status === 'in_progress' &&
-                                            hasTalentSubmittedInGroup &&
-                                            rec.approval_status !== 'approved' &&
-                                            rec.status !== 'completed';
-                                          const canAssignAgent =
-                                            !isLockedInGroup &&
-                                            rec &&
-                                            isAssignAgent &&
-                                            stage.journey_status === 'in_progress' &&
-                                            rec.approval_status !== 'approved' &&
-                                            rec.status !== 'completed';
+                                            !proc.settings?.assignValuesNow &&
+                                            !hasProvidedAccessValues &&
+                                            !rec?.metadata?.access_provided_at;
+                                          const canProvideAccess = isAdminActionable && rec && isProvideAccess;
+                                          const needsAdminUpload =
+                                            isViewResources &&
+                                            proc.settings?.uploadFilesNow !== true &&
+                                            adminAttachments.length === 0 &&
+                                            !rec?.metadata?.admin_uploaded_at;
+                                          const canUploadResource = isAdminActionable && rec && isViewResources && proc.actor !== 'agent';
+                                          const canMarkAttendance = isAdminActionable && rec && isMarkAttendance;
+                                          const canAssignAgent = isAdminActionable && rec && isAssignAgent;
+                                          const canCompleteAgentStep = isAdminActionable && rec && isCompletableAgentStep;
+                                          const canActOnAgentApproval = isAdminActionable && rec && isAgentApproval;
                                           const effectiveAgent = proc.optionAgent || stage.agent || null;
                                           const effectiveAgentId =
                                             effectiveAgent?.id || stage.agent_id || rec?.assigned_to || talent?.agent_id || null;
                                           const isAssignedReviewer =
                                             !isAgent || !effectiveAgentId || Number(effectiveAgentId) === Number(user?.id);
+                                          const procIdxInGroup = grp.items.findIndex((other) => other.id === proc.id);
+                                          const nextProcInGroup = procIdxInGroup >= 0 ? grp.items[procIdxInGroup + 1] : null;
                                           const isDelegatedToStageApproval =
-                                            hasStageAgentApproval && !isAgentApproval && !isMarkAttendance && !isAssignAgent;
+                                            !isAgentApproval && !isMarkAttendance && !isAssignAgent
+                                            && nextProcInGroup?.type === 'agent_approval';
                                           const canReview =
                                             !isLockedInGroup &&
                                             !isDelegatedToStageApproval &&
-                                            (canMarkAttendance ||
-                                              canAssignAgent ||
-                                              (rec &&
-                                                requiresApproval &&
-                                                ['submitted', 'pending_approval', 'resubmitted'].includes(rec.submission_status)));
+                                            rec &&
+                                            requiresApproval &&
+                                            ['submitted', 'pending_approval', 'resubmitted'].includes(rec.submission_status);
                                           const showLockedLabel =
                                             isLockedInGroup &&
                                             rec &&
@@ -525,10 +481,16 @@ export default function TalentWorkflowDetail() {
                                           const waitingForTalent =
                                             !isLockedInGroup &&
                                             rec &&
-                                            (isMarkAttendance || isAgentApproval) &&
+                                            !isAgentProc &&
                                             !canReview &&
+                                            !canProvideAccess &&
+                                            !canUploadResource &&
                                             rec.approval_status !== 'approved' &&
-                                            rec.status !== 'completed';
+                                            rec.status !== 'completed' &&
+                                            !(
+                                              isDelegatedToStageApproval
+                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(rec.submission_status)
+                                            );
                                           const canViewOnly =
                                             rec &&
                                             !requiresApproval &&
@@ -556,16 +518,30 @@ export default function TalentWorkflowDetail() {
                                                     {rec?.reviewed_at ? ` · Reviewed ${formatDateTime(rec.reviewed_at)}` : ''}
                                                   </div>
 
-                                                  {(canMarkAttendance || canAssignAgent || (requiresApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(procStatus))) && (
+                                                  {(canMarkAttendance || canAssignAgent || canCompleteAgentStep || canActOnAgentApproval || canReview) && (
                                                     <div className="mt-2 px-2 py-1 rounded bg-light-primary text-primary fs-8">
                                                       {canMarkAttendance
                                                         ? (proc.settings?.adminPrompt || 'Agent action required: Mark talent as Attended to unlock the next step/stage.')
                                                         : canAssignAgent
                                                           ? 'Agent action required: Assign the workshop agent / session details and mark complete.'
-                                                          : (proc.settings?.adminPrompt || 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.')}
+                                                          : canActOnAgentApproval
+                                                            ? (proc.settings?.adminPrompt || 'Agent approval required: Review and approve or reject.')
+                                                            : canCompleteAgentStep
+                                                              ? 'Agent action required: Complete this step to unlock the next step/stage.'
+                                                              : (proc.settings?.adminPrompt || 'Talent submission requires agent review and approval. Approving will unlock the next step/stage.')}
                                                     </div>
                                                   )}
-                                                  {!requiresApproval && (
+                                                  {needsAdminInfo && (
+                                                    <div className="mt-2 px-2 py-1 rounded bg-light-warning text-warning fs-8">
+                                                      Waiting for agency: provide the details below before the talent can continue.
+                                                    </div>
+                                                  )}
+                                                  {needsAdminUpload && (
+                                                    <div className="mt-2 px-2 py-1 rounded bg-light-warning text-warning fs-8">
+                                                      Waiting for agency: upload the required document(s) for this talent.
+                                                    </div>
+                                                  )}
+                                                  {!requiresApproval && !isAgentProc && !needsAdminInfo && !needsAdminUpload && (
                                                     <div className="mt-2 text-muted fs-8">
                                                       {proc.settings?.adminPrompt || 'Talent-only submission (no agent approval required).'}
                                                     </div>
@@ -587,6 +563,27 @@ export default function TalentWorkflowDetail() {
                                                           </div>
                                                         );
                                                       })}
+                                                    </div>
+                                                  )}
+
+                                                  {adminAttachments.length > 0 && (
+                                                    <div className="mt-2 p-2 px-3 rounded bg-light fs-8 d-flex flex-direction-column gap-2">
+                                                      <div className="text-muted fw-semibold">Documents Shared With Talent:</div>
+                                                      {adminAttachments.map((f, idx) => (
+                                                        <div key={f.id || idx} className="d-flex align-items-center justify-content-between gap-2">
+                                                          <span className="text-dark">{f.name || f.file_name || 'Document'}</span>
+                                                          {(f.url || f.file_url) && (
+                                                            <a
+                                                              href={f.url || f.file_url}
+                                                              target="_blank"
+                                                              rel="noreferrer"
+                                                              className="btn btn-sm btn-light"
+                                                            >
+                                                              View
+                                                            </a>
+                                                          )}
+                                                        </div>
+                                                      ))}
                                                     </div>
                                                   )}
 
@@ -614,9 +611,14 @@ export default function TalentWorkflowDetail() {
                                                       <strong>Changes Requested:</strong> {rec.reviewer_notes}
                                                     </div>
                                                   )}
+                                                  {rec?.metadata?.admin_notes && rec?.submission_status === 'approved' && (
+                                                    <div className="mt-2 p-2 rounded bg-light fs-8">
+                                                      <strong>Agent Notes:</strong> {rec.metadata.admin_notes}
+                                                    </div>
+                                                  )}
                                                 </div>
 
-                                                <div className="d-flex align-items-center gap-2">
+                                                <div className="d-flex align-items-center gap-2 flex-wrap">
                                                   {audits.length > 0 && (
                                                     <button
                                                       type="button"
@@ -630,9 +632,76 @@ export default function TalentWorkflowDetail() {
                                                     <button
                                                       type="button"
                                                       className="btn btn-sm btn-light-primary"
-                                                      onClick={() => openProvideAccessModal(proc, rec)}
+                                                      onClick={() =>
+                                                        setAdminActionRecord({
+                                                          ...rec,
+                                                          title: proc.title,
+                                                          description: proc.settings?.description || proc.content || null,
+                                                          step_type: rec.step_type || proc.type,
+                                                          step: { ...(rec.step || {}), type: proc.type, actor: proc.actor, settings: proc.settings || {} },
+                                                          settings: proc.settings || {},
+                                                          talent,
+                                                        })
+                                                      }
                                                     >
-                                                      {hasProvidedAccessValues ? 'Edit Session Details' : 'Provide Session Details'}
+                                                      {hasProvidedAccessValues ? 'Edit Information' : 'Provide Information'}
+                                                    </button>
+                                                  )}
+                                                  {canUploadResource && isAssignedReviewer && (
+                                                    <button
+                                                      type="button"
+                                                      className="btn btn-sm btn-light-primary"
+                                                      onClick={() =>
+                                                        setAdminActionRecord({
+                                                          ...rec,
+                                                          title: proc.title,
+                                                          description: proc.settings?.description || proc.content || null,
+                                                          step_type: rec.step_type || proc.type,
+                                                          step: { ...(rec.step || {}), type: proc.type, actor: proc.actor, settings: proc.settings || {} },
+                                                          settings: proc.settings || {},
+                                                          talent,
+                                                        })
+                                                      }
+                                                    >
+                                                      Upload Document
+                                                    </button>
+                                                  )}
+                                                  {(canMarkAttendance || canAssignAgent || canCompleteAgentStep || canActOnAgentApproval) && isAssignedReviewer && (
+                                                    <button
+                                                      type="button"
+                                                      className="btn btn-sm btn-light-primary"
+                                                      onClick={() => {
+                                                        if (isAgentApproval) {
+                                                          setReviewRecord({
+                                                            ...rec,
+                                                            title: proc.title,
+                                                            description: proc.settings?.description || proc.content || null,
+                                                            step_type2: rec.step_type || proc.type,
+                                                            talent,
+                                                            source_record: stageSubmissionSource,
+                                                          });
+                                                          return;
+                                                        }
+                                                        setAdminActionRecord({
+                                                          ...rec,
+                                                          title: proc.title,
+                                                          description: proc.settings?.description || proc.content || null,
+                                                          step_type: rec.step_type || proc.type,
+                                                          step: { ...(rec.step || {}), type: proc.type, actor: proc.actor, settings: proc.settings || {} },
+                                                          settings: proc.settings || {},
+                                                          talent,
+                                                        });
+                                                      }}
+                                                    >
+                                                      {canMarkAttendance
+                                                        ? 'Mark Attendance'
+                                                        : canAssignAgent
+                                                          ? 'Assign / Complete'
+                                                          : isAgentApproval
+                                                            ? 'Review & Approve'
+                                                            : isViewResources
+                                                              ? 'Upload / Mark Complete'
+                                                              : 'Mark Complete'}
                                                     </button>
                                                   )}
                                                   {canReview && isAssignedReviewer && (
@@ -642,16 +711,18 @@ export default function TalentWorkflowDetail() {
                                                       onClick={() =>
                                                         setReviewRecord({
                                                           ...rec,
+                                                          title: proc.title,
+                                                          description: proc.settings?.description || proc.content || null,
                                                           step_type: rec.step_type || proc.type,
                                                           talent,
                                                           source_record: isAgentApproval ? stageSubmissionSource : undefined,
                                                         })
                                                       }
                                                     >
-                                                      {isMarkAttendance ? 'Mark Attendance' : isAssignAgent ? 'Assign / Complete' : 'Review & Approve'}
+                                                      Review & Approve
                                                     </button>
                                                   )}
-                                                  {canReview && !isAssignedReviewer && (
+                                                  {((canMarkAttendance || canAssignAgent || canCompleteAgentStep || canActOnAgentApproval || canReview) && !isAssignedReviewer) && (
                                                     <span className="badge badge-light fs-8 text-muted">
                                                       Assigned to {effectiveAgent?.name || 'Stage Agent'}
                                                     </span>
@@ -660,13 +731,18 @@ export default function TalentWorkflowDetail() {
                                                     <span className="text-muted fs-8">Locked — Waiting for previous step</span>
                                                   )}
                                                   {waitingForTalent && (
-                                                    <span className="text-muted fs-8">Waiting for Talent Submission</span>
+                                                    <span className="text-muted fs-8">Waiting for Talent</span>
                                                   )}
                                                   {canViewOnly && (
                                                     <button
                                                       type="button"
                                                       className="btn btn-sm btn-light"
-                                                      onClick={() => setReviewRecord({ ...rec, talent })}
+                                                      onClick={() => setReviewRecord({
+                                                        ...rec,
+                                                        title: proc.title,
+                                                        description: proc.settings?.description || proc.content || null,
+                                                        talent,
+                                                      })}
                                                     >
                                                       View Submission
                                                     </button>
@@ -762,58 +838,13 @@ export default function TalentWorkflowDetail() {
         onReviewed={() => loadDetail()}
       />
 
-      <Modal
-        open={!!accessModal}
-        onClose={() => !accessSaving && setAccessModal(null)}
-        title={accessModal?.proc?.title || 'Provide Session Details'}
-        width={560}
-        disableClose={accessSaving}
-        footer={
-          <>
-            <button type="button" className="btn btn-light" onClick={() => setAccessModal(null)} disabled={accessSaving}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn-primary" onClick={handleSaveProvideAccess} disabled={accessSaving}>
-              {accessSaving ? 'Saving…' : 'Save & Send to Talent'}
-            </button>
-          </>
-        }
-      >
-        <div className="d-flex flex-column gap-3">
-          {accessFieldsDraft.map((field, idx) => {
-            const nameLower = String(field.name || '').toLowerCase();
-            const isDateTime = /date.*time|datetime/.test(nameLower);
-            const isTextarea = /location|address|notes|description/.test(nameLower);
-            const updateVal = (val) => {
-              setAccessFieldsDraft((prev) =>
-                prev.map((item, i) => (i === idx ? { ...item, value: val } : item))
-              );
-            };
-            return (
-              <div key={field.id || idx}>
-                <label className="form-label fs-7 fw-semibold text-dark">{field.name}</label>
-                {isTextarea ? (
-                  <textarea
-                    rows={3}
-                    className="form-control form-control-sm"
-                    value={field.value}
-                    onChange={(e) => updateVal(e.target.value)}
-                    placeholder={`Enter ${field.name}`}
-                  />
-                ) : (
-                  <input
-                    type={isDateTime ? 'datetime-local' : field.type === 'url' ? 'url' : 'text'}
-                    className="form-control form-control-sm"
-                    value={field.value}
-                    onChange={(e) => updateVal(e.target.value)}
-                    placeholder={`Enter ${field.name}`}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Modal>
+      <AdminActionModal
+        open={!!adminActionRecord}
+        record={adminActionRecord}
+        talentId={data?.talent?.id}
+        onClose={() => setAdminActionRecord(null)}
+        onSaved={() => loadDetail()}
+      />
     </div>
   );
 }

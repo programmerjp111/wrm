@@ -41,7 +41,10 @@ function formatTaskSummary(record) {
     actor: meta.actor || 'talent',
     action_label: meta.action_label || 'Open',
     talent_id: raw.talent_id ?? null,
-    talent_name: raw.talent?.full_name ?? meta.talent_name ?? null,
+    talent_name: [raw.talent?.first_name, raw.talent?.last_name].filter(Boolean).join(' ').trim()
+      || raw.talent?.full_name
+      || meta.talent_name
+      || null,
     due_date: raw.due_date ?? null,
     completed_at: raw.completed_at ?? null,
     outcome_data: raw.submission_data ?? meta.outcome_data ?? null,
