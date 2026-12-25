@@ -10,7 +10,63 @@ const EmailTemplate = require('../models/EmailTemplate');
 const Talent = require('../models/Talent');
 const TalentRecord = require('../models/TalentRecord');
 const { ensureTasksForSteps, formatTaskSummary } = require('./taskSync');
-const { buildDerivedJourney, spawnStageWorkflowActions, isStepRecordComplete } = require('./talentRecordService');
+const {
+  buildDerivedJourney,
+  spawnStageWorkflowActions,
+  isStepRecordComplete,
+  deriveRecordWorkflowState,
+  TALENT_SUBMISSION_STEP_TYPES,
+  TERMINAL_TALENT_SUBMISSION_STATUSES,
+} = require('./talentRecordService');
+
+/**
+ * Ordered sibling map: stepId -> previous step in the same option/stage + group.
+ */
+function buildPreviousStepMap(stepsList) {
+  const groups = new Map();
+  for (const s of stepsList) {
+    const scope = s.option_id ? `opt:${s.option_id}` : `stage:${s.stage_id}`;
+    const key = `${scope}|grp:${s.group_name ?? ''}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  const prevByStepId = new Map();
+  for (const list of groups.values()) {
+    const ordered = [...list].sort(
+      (a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || (a.id - b.id)
+    );
+    for (let i = 1; i < ordered.length; i += 1) {
+      prevByStepId.set(Number(ordered[i].id), ordered[i - 1]);
+    }
+  }
+  return prevByStepId;
+}
+
+/**
+ * True when an approval record is waiting on the talent submission it reviews.
+ * Talent-scoped: all records here already belong to the same talent.
+ */
+function isApprovalWaiting(recordRow, prevStep, recordsByStepId, stepMeta = null) {
+  if (!recordRow || !prevStep) return false;
+  const stepType = recordRow.metadata?.step_type || stepMeta?.type || null;
+  if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
+  if (
+    recordRow.approval_status === 'approved' ||
+    recordRow.approval_status === 'not_required' ||
+    recordRow.status === 'completed' ||
+    recordRow.status === 'approved'
+  ) {
+    return false;
+  }
+  if (recordRow.metadata?.source_record_id || recordRow.metadata?.auto_completed_from_record_id) {
+    // A linked submission is already submitted -> the approval is actionable.
+    return false;
+  }
+  if (!TALENT_SUBMISSION_STEP_TYPES.includes(prevStep.type)) return false;
+  const prevRec = recordsByStepId.get(Number(prevStep.id)) || null;
+  if (!prevRec) return true;
+  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(prevRec.submission_status);
+}
 
 function parseJsonField(val, fallback) {
   if (val === null || val === undefined) return fallback;
@@ -325,13 +381,20 @@ function groupSteps(stepsList) {
     let allPrevComplete = true;
     for (let idx = 0; idx < grp.steps.length; idx += 1) {
       const st = grp.steps[idx];
-      const isLocked = idx > 0 && !allPrevComplete;
+      const stepIsDone = isStepRecordComplete(st.record, st.type);
+      // Completed/approved steps are never locked.
+      const isLocked = idx > 0 && !allPrevComplete && !stepIsDone;
       st.is_locked = isLocked;
       if (st.record) {
         st.record.is_locked = isLocked;
         st.record.can_talent_submit = Boolean(st.record.can_talent_submit && !isLocked);
+        st.record.workflow_state = deriveRecordWorkflowState(st.record, {
+          isLocked,
+          waitingForAdmin: st.record.waiting_for_admin,
+          waitingForTalentSubmission: st.record.waiting_for_talent_submission,
+        });
       }
-      if (!isStepRecordComplete(st.record, st.type)) {
+      if (!stepIsDone) {
         allPrevComplete = false;
       }
     }
@@ -365,12 +428,20 @@ function formatStepRecord(record, baseUrl, stepMeta = null) {
 
   return {
     id: raw.id,
+    talent_id: raw.talent_id ?? null,
+    workflow_id: raw.workflow_id ?? null,
+    stage_id: raw.stage_id ?? null,
+    step_id: raw.step_id ?? null,
+    journey_record_id: raw.journey_record_id ?? null,
     record_type: raw.record_type,
     step_type: raw.step_type ?? stepMeta?.type ?? null,
     actor,
     can_talent_submit: canTalentSubmit,
     is_locked: false,
     is_read_only: isReadOnly,
+    workflow_state: deriveRecordWorkflowState(raw),
+    waiting_for_talent_submission: false,
+    can_admin_act: false,
     status: raw.status,
     submission_status: raw.submission_status,
     approval_status: raw.approval_status,
@@ -429,6 +500,29 @@ function formatStep(stepRow, ctx) {
       record.access_provided_at = recMeta.access_provided_at || null;
       record.admin_files = Array.isArray(recMeta.attachments) ? recMeta.attachments : [];
     }
+    // An agent approval/attendance step is only actionable once the talent submission
+    // of this SAME talent it reviews exists. It must not look actionable before that.
+    const prevStep = ctx.previousStepByStepId
+      ? ctx.previousStepByStepId.get(Number(raw.id))
+      : null;
+    const waitingForTalentSubmission = isApprovalWaiting(recordRow, prevStep, ctx.recordsByStepId || new Map(), raw);
+    record.waiting_for_talent_submission = waitingForTalentSubmission;
+    if (waitingForTalentSubmission) {
+      record.can_admin_act = false;
+    } else if (record.step_type === 'agent_approval' || record.step_type === 'mark_attendance') {
+      record.can_admin_act = Boolean(
+        record.approval_status !== 'approved' &&
+        record.status !== 'completed' &&
+        record.status !== 'approved' &&
+        raw.actor === 'agent' &&
+        !record.waiting_for_admin
+      );
+    }
+    record.workflow_state = deriveRecordWorkflowState(recordRow || record, {
+      isLocked: false,
+      waitingForAdmin: record.waiting_for_admin,
+      waitingForTalentSubmission,
+    });
   }
 
   return {
@@ -599,7 +693,10 @@ async function buildWorkflowListTree({
       }
 
       for (const r of tRecords) {
-        if (r.step_id && !recordsByStepId.has(Number(r.step_id))) {
+        if (!r.step_id) continue;
+        const existing = recordsByStepId.get(Number(r.step_id));
+        // Prefer the workflow_action record over a task duplicate for the same step.
+        if (!existing || (existing.record_type !== 'workflow_action' && r.record_type === 'workflow_action')) {
           recordsByStepId.set(Number(r.step_id), r);
         }
       }
@@ -632,6 +729,9 @@ async function buildWorkflowListTree({
     emailTemplatesById,
     tasksByStepId,
     recordsByStepId,
+    previousStepByStepId: buildPreviousStepMap(
+      steps.map((s) => (typeof s.toJSON === 'function' ? s.toJSON() : s))
+    ),
     baseUrl,
   };
 
@@ -759,16 +859,173 @@ async function buildWorkflowListTree({
 
   return workflows.map((w) => {
     const raw = w.toJSON();
-    return {
+    const formatted = {
       id: raw.id,
       name: raw.name,
       description: raw.description ?? null,
       status: raw.status,
       phases: phasesByWorkflowId.get(raw.id) || [],
     };
+    // `records` is attached per-talent by the caller (buildFlatTalentRecords);
+    // keep the tree itself free of duplicate data.
+    return formatted;
   });
+}
+
+/**
+ * Flat list of every step.record in a workflow tree, with its latest status,
+ * lock/approval flags and owning stage/option/group metadata.
+ */
+function flattenWorkflowRecords(workflow) {
+  const out = [];
+  const seen = new Set();
+  const pushRecord = (rec, ctx) => {
+    if (!rec || seen.has(Number(rec.id))) return;
+    seen.add(Number(rec.id));
+    out.push({
+      ...rec,
+      workflow_id: ctx.workflow_id,
+      phase_id: ctx.phase_id,
+      phase_name: ctx.phase_name,
+      stage_id: ctx.stage_id,
+      stage_name: ctx.stage_name,
+      option_id: ctx.option_id,
+      option_name: ctx.option_name,
+      group_name: ctx.group_name,
+      step_id: ctx.step_id,
+      step_title: ctx.step_title,
+      step_type: rec.step_type || ctx.step_type,
+      step_actor: ctx.step_actor,
+      is_locked: Boolean(rec.is_locked),
+      waiting_for_admin: Boolean(rec.waiting_for_admin),
+      waiting_for_talent_submission: Boolean(rec.waiting_for_talent_submission),
+      can_talent_submit: Boolean(rec.can_talent_submit),
+      can_admin_act: Boolean(rec.can_admin_act),
+      workflow_state: rec.workflow_state || deriveRecordWorkflowState(rec, {
+        isLocked: Boolean(rec.is_locked),
+        waitingForAdmin: Boolean(rec.waiting_for_admin),
+        waitingForTalentSubmission: Boolean(rec.waiting_for_talent_submission),
+      }),
+    });
+  };
+  for (const phase of workflow.phases || []) {
+    for (const stage of phase.stages || []) {
+      for (const opt of stage.options || []) {
+        for (const grp of opt.groups || []) {
+          for (const step of grp.steps || []) {
+            pushRecord(step.record, {
+              workflow_id: workflow.id,
+              phase_id: phase.id,
+              phase_name: phase.name,
+              stage_id: stage.id,
+              stage_name: stage.name,
+              option_id: opt.id,
+              option_name: opt.name,
+              group_name: grp.name,
+              step_id: step.id,
+              step_title: step.title,
+              step_type: step.type,
+              step_actor: step.actor,
+            });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Flat list of every workflow record for a talent with its latest status,
+ * label (step_type) and actionable flags. This is the `records` array of the
+ * workflow:list socket response — one row per tbl_talent_records workflow action.
+*/
+async function buildFlatTalentRecords({ talentRow, workflowTree, baseUrl = '' }) {
+  if (!talentRow) return [];
+  const treeRecordsById = new Map();
+  for (const wf of workflowTree ? (Array.isArray(workflowTree) ? workflowTree : [workflowTree]) : []) {
+    if (!wf) continue;
+    for (const r of wf.records || flattenWorkflowRecords(wf)) {
+      treeRecordsById.set(Number(r.id), r);
+    }
+  }
+
+  const dbRecords = await TalentRecord.findAll({
+    where: {
+      talent_id: talentRow.id,
+      record_type: { [Op.in]: ['workflow_action', 'task'] },
+      submission_status: { [Op.ne]: 'cancelled' },
+    },
+    include: [
+      { model: Step, as: 'step', attributes: ['id', 'type', 'actor', 'option_id', 'group_name', 'sort_order', 'stage_id', 'title'] },
+      { model: Stage, as: 'stage', attributes: ['id', 'name'] },
+    ],
+    order: [['stage_id', 'ASC'], ['sort_order', 'ASC'], ['id', 'ASC']],
+  });
+
+  const out = [];
+  for (const rec of dbRecords) {
+    const raw = rec.toJSON();
+    const stepType = raw.metadata?.step_type || raw.step?.type || null;
+    const stepActor = raw.metadata?.actor || raw.step?.actor || (stepType === 'agent_approval' ? 'agent' : 'talent');
+    const treeRec = treeRecordsById.get(Number(raw.id)) || null;
+    const waitingForAdmin = Boolean(
+      stepActor !== 'agent' && (
+        (stepType === 'provide_access' && !raw.metadata?.access_provided_at && !Array.isArray(raw.submission_data?.accessFields))
+        || (stepType === 'view_resources' && !raw.metadata?.admin_uploaded_at && !(raw.metadata?.attachments?.length > 0) && raw.metadata?.settings?.uploadFilesNow !== true)
+      ) && raw.submission_status === 'assigned'
+    );
+    const waitingForTalentSubmission = treeRec ? Boolean(treeRec.waiting_for_talent_submission) : false;
+    const isLocked = treeRec ? Boolean(treeRec.is_locked) : false;
+    const workflowState = treeRec?.workflow_state
+      || deriveRecordWorkflowState(raw, {
+        isLocked,
+        waitingForAdmin,
+        waitingForTalentSubmission,
+      });
+
+    let fileUrl = raw.metadata?.url || null;
+    if (raw.file_path) {
+      fileUrl = /^https?:\/\//i.test(raw.file_path)
+        ? raw.file_path
+        : `${baseUrl}/storage/app/public/talents/${raw.talent_id}/${raw.file_path}`;
+    }
+
+    out.push({
+      ...raw,
+      step_type: stepType,
+      actor: stepActor,
+      step_title: raw.step?.title || raw.title || null,
+      step_actor: stepActor,
+      stage_name: raw.stage?.name || raw.metadata?.stage_name || null,
+      option_id: raw.step?.option_id ?? null,
+      group_name: raw.step?.group_name ?? raw.metadata?.group_name ?? null,
+      workflow_state: workflowState,
+      is_locked: isLocked,
+      waiting_for_admin: treeRec ? Boolean(treeRec.waiting_for_admin) : waitingForAdmin,
+      waiting_for_talent_submission: waitingForTalentSubmission,
+      can_talent_submit: treeRec ? Boolean(treeRec.can_talent_submit) : (
+        stepActor !== 'agent'
+        && !isLocked
+        && !waitingForAdmin
+        && !['approved'].includes(raw.approval_status)
+        && !['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(raw.submission_status)
+      ),
+      can_admin_act: treeRec ? Boolean(treeRec.can_admin_act) : (
+        stepActor === 'agent'
+        && !waitingForTalentSubmission
+        && raw.approval_status !== 'approved'
+        && raw.status !== 'completed'
+        && raw.status !== 'approved'
+      ),
+      file_url: fileUrl,
+    });
+  }
+  return out;
 }
 
 module.exports = {
   buildWorkflowListTree,
+  flattenWorkflowRecords,
+  buildFlatTalentRecords,
 };
