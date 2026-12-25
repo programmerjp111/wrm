@@ -134,7 +134,7 @@
     .workspace { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
     .card {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 10px; overflow: hidden;
+      border-radius: 10px; overflow: hidden; flex-shrink: 0;
     }
     .card-head {
       padding: 10px 16px; border-bottom: 1px solid var(--border);
@@ -195,10 +195,10 @@
       background: rgba(255,255,255,0.75); padding: 1px 5px; border-radius: 4px;
       font-family: var(--mono); font-size: 11.5px; color: #1d4ed8;
     }
-    .fields-wrap { margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-    .fields-head { background: #f8fafc; padding: 6px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
+    .fields-wrap { margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; max-height: 240px; overflow-y: auto; }
+    .fields-head { position: sticky; top: 0; z-index: 2; background: #f8fafc; padding: 6px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
     .fields-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    .fields-table th { text-align: left; padding: 6px 8px; background: #fcfcfd; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    .fields-table th { position: sticky; top: 27px; z-index: 1; text-align: left; padding: 6px 8px; background: #fcfcfd; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
     .fields-table td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
     .fields-table tr:last-child td { border-bottom: none; }
     .fields-table code { font-family: var(--mono); font-size: 11px; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; color: #0f172a; }
@@ -524,13 +524,18 @@
         name: 'workflow:list',
         shortLabel: 'workflow:list (Private Talent Workflow Tree)',
         target: 'Namespace: /talent',
-        description: 'Private talent-authenticated event returning the hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps) with the logged-in talent task summaries.',
-        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, data }</code>.',
+        description: 'Private talent-authenticated event returning the hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps) for the talent resolved from the required <code>login_id</code> payload parameter, plus a flat <code>records</code> array scoped to that talent only. Every status lives here — per-step lock (is_locked), waiting_for_talent_submission, can_talent_submit, can_admin_act and a normalized workflow_state (locked | assigned | in_progress | pending_approval | completed | rejected | changes_requested | waiting_for_admin | waiting_for_talent) — so the app can drive the application side from this one socket call. Returns an empty data array with count 0 when the talent has no assigned workflow.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Required param:</b> <code>login_id</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, talent_id, data, records, progress, counts }</code>.',
         fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id) used to look up the talent' },
           { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
-          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' }
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' },
+          { name: 'record_type', type: 'string', required: false, values: '"workflow_action" | "task"', note: 'Optional filter applied to the records array' },
+          { name: 'submission_status', type: 'string', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted"', note: 'Optional filter applied to the records array' },
+          { name: 'stage_id', type: 'number', required: false, values: 'e.g. 33', note: 'Optional filter applied to the records array' }
         ],
         defaultPayload: {
+          login_id: 3,
           status: 'published'
         }
       },
@@ -543,48 +548,54 @@
         name: 'workflow:detail',
         shortLabel: 'workflow:detail (Private Single Workflow Tree)',
         target: 'Namespace: /talent',
-        description: 'Private talent-authenticated event returning a single published workflow with its complete phases, stages, options, steps, and step details.',
-        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code>.',
+        description: 'Private talent-authenticated event returning the talent assigned workflow tree with live step/record state. Matches GET /api/talent-workflows/:talentRef: returns talent, summary (total_steps, completed_steps, total_processes, completed_processes, completion_percentage, pending_approvals, rejected_count, current_step, current_process, last_activity_at, last_activity_title, workflow_status), the workflow tree in both data and workflow, and activities (activity + audit timeline, up to 100). Each step.record includes audits (submission history) plus is_locked, can_talent_submit, is_read_only, waiting_for_admin, rejection_reason, reviewer_notes, agent_file_url, admin_files and keep_open_after_complete.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code> with <code>{ success: true, talent, summary, data, workflow, activities }</code>. workflow_id defaults to the talent assigned workflow.',
         fields: [
-          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Required if talent has no assigned workflow_id' }
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional override; normally omit' }
         ],
         defaultPayload: {}
       },
       {
-        id: 'talent_register',
-        module: 'TALENT AUTH',
-        kind: 'HTTP POST',
-        scope: 'HTTP',
-        tagClass: 'tag-http',
-        name: 'POST /api/auth/talent/register',
-        shortLabel: 'talent/register (Register & Store Device)',
-        target: 'Stores in tbl_talents + tbl_devices',
-        description: 'Registers a new talent or activates an agency-invited talent profile, and stores device info, fcm_token, and access_token in tbl_devices.',
-        callout: 'Auto-populates <code>access_token</code> and switches Namespace to <code>/talent</code>.',
+        id: 'talent_records_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:records:list',
+        shortLabel: 'talent:records:list (Talent Records + Files)',
+        target: 'Namespace: /talent',
+        description: 'Returns the connected talent records with the same shape as GET /api/talents/:talentId/records. Call once without record_type to get all records (including file records with file_name and file_url) instead of making separate records and files calls.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>talent:records:list:response</code> with <code>{ success: true, records, counts, progress, pagination }</code>.<br><b>Note:</b> record_type="journey" returns derived journey stages. limit max 200.',
         fields: [
-          { name: 'email', type: 'string (email)', required: true, values: 'e.g. "ava@example.com"', note: 'Unique talent email' },
-          { name: 'password', type: 'string', required: true, values: 'Min 6+ chars (hashed with bcrypt)', note: 'Talent login password' },
-          { name: 'full_name', type: 'string', required: true, values: 'e.g. "Ava Sinclair"', note: 'Required for new accounts (optional if activating invited email)' },
-          { name: 'phone', type: 'string', required: false, values: 'e.g. "(303) 555-0148"', note: 'Contact phone' },
-          { name: 'dob', type: 'string (YYYY-MM-DD)', required: false, values: 'e.g. "2006-08-14"', note: 'Date of birth' },
-          { name: 'device_id', type: 'string', required: false, values: 'e.g. "ios-device-001"', note: 'Unique device ID (used to upsert in tbl_devices)' },
-          { name: 'device_name', type: 'string', required: false, values: 'e.g. "iPhone 15 Pro"', note: 'Device model/name' },
-          { name: 'platform', type: 'enum', required: false, values: '"ios" | "android" | "web" | "other" (default: "web")', note: 'Client platform' },
-          { name: 'os_version', type: 'string', required: false, values: 'e.g. "18.1"', note: 'OS version' },
-          { name: 'app_version', type: 'string', required: false, values: 'e.g. "1.0.0"', note: 'Mobile app version' },
-          { name: 'fcm_token', type: 'string', required: false, values: 'Firebase Cloud Messaging token', note: 'For push notifications' }
+          { name: 'record_type', type: 'enum', required: false, values: '"all" | "task" | "workflow_action" | "journey" | "file" | "activity"', note: 'Optional filter; omit to return all types including files' },
+          { name: 'status', type: 'string', required: false, values: 'e.g. "pending" | "completed"', note: 'Optional status filter' },
+          { name: 'priority', type: 'string', required: false, values: '"low" | "medium" | "high" | "urgent"', note: 'Optional priority filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "NDA"', note: 'Matches title, description, file_name' },
+          { name: 'page', type: 'number', required: false, values: 'e.g. 1', note: 'Default 1' },
+          { name: 'limit', type: 'number', required: false, values: 'e.g. 200', note: 'Default 50, max 200' }
         ],
         defaultPayload: {
-          full_name: 'Ava Sinclair',
-          email: 'ava.sinclair@example.com',
-          password: 'Password123!',
-          device_id: 'ios-device-001',
-          device_name: 'iPhone 15 Pro',
-          platform: 'ios',
-          os_version: '18.1',
-          app_version: '1.0.0',
-          fcm_token: 'sample-fcm-token'
+          limit: 200
         }
+      },
+      {
+        id: 'resources_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'resources:list',
+        shortLabel: 'resources:list (Documents & Resources)',
+        target: 'Namespace: /talent',
+        description: 'Returns documents and folders from tbl_documents organized folder- and file-wise in data, with full file_url for each file_path.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>resources:list:response</code> with <code>{ success: true, count, data }</code>. Folders in <code>data</code> include nested <code>folders</code> and <code>files</code> arrays, and files include <code>file_url</code>.',
+        fields: [
+          { name: 'parent_id', type: 'number|null', required: false, values: 'e.g. 5 or null', note: 'Optional folder parent_id filter; omit to return all documents' },
+          { name: 'option_id', type: 'string|null', required: false, values: 'e.g. "12" or null', note: 'Optional workflow option_id filter' },
+          { name: 'type', type: 'enum', required: false, values: '"folder" | "file"', note: 'Optional document type filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "guide"', note: 'Optional case-insensitive name search' }
+        ],
+        defaultPayload: {}
       },
       {
         id: 'talent_login',
@@ -636,31 +647,6 @@
         defaultPayload: {}
       },
       {
-        id: 'account_switch',
-        module: 'TALENT ACCOUNT',
-        kind: 'EVENT',
-        scope: 'PRIVATE',
-        tagClass: 'tag-private',
-        name: 'account:switch',
-        shortLabel: 'account:switch (Switch Linked Profile)',
-        target: 'Namespace: /talent',
-        description: 'Switches the connected talent session to another accessible profile: the primary profile linked via login_id, or a linked profile where tbl_talents.optional_id = current login id (set from CC email).',
-        callout:
-          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
-          '<b>Response:</b> Ack callback (or <code>account:switched</code> event) with <code>{ success: true, switched: true, talent, accounts, access_token, device, room, previous_talent_id }</code>.<br>' +
-          '<b>Important:</b> The device session and <code>access_token</code> are replaced. Store the returned <code>access_token</code> for future REST/socket connections. The socket leaves the old <code>talent:&lt;id&gt;</code> room and joins the new room automatically.<br>' +
-          '<b>Alias:</b> <code>profile:switch</code>',
-        fields: [
-          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 47 (target talent profile ID)', note: 'Provide either talent_id or talent_ref' },
-          { name: 'talent_ref', type: 'string', required: false, values: 'Encrypted talent reference', note: 'Alternative to talent_id' },
-          { name: 'account_id', type: 'number', required: false, values: 'Alias of talent_id', note: 'Optional alias' },
-          { name: 'profile_id', type: 'number', required: false, values: 'Alias of talent_id', note: 'Optional alias' }
-        ],
-        defaultPayload: {
-          talent_id: 47
-        }
-      },
-      {
         id: 'talent_profile_get',
         module: 'TALENT ACCOUNT',
         kind: 'EVENT',
@@ -669,14 +655,66 @@
         name: 'profile:get',
         shortLabel: 'profile:get (Logged-in Talent Profile + Accounts)',
         target: 'Namespace: /talent',
-        description: 'Returns the full profile of the currently connected talent (workflow, current phase/stage, assigned agent, ref_id, profile_photo_url) plus the linked accounts array. The accounts array has the same shape as the talent login response: primary profile is excluded, only other accessible profiles are listed.',
+        description: 'Returns the full profile of the currently connected talent plus linked accounts. Matches GET /api/talents/:id: includes workflow, current phase/stage, current_stage_agent, ref_id, workflow_ref, profile_photo_url, progress and record_counts. The accounts array has the same shape as the talent login response (active profile excluded).',
         callout:
-          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
-          '<b>Response:</b> Ack callback (or <code>profile:get:response</code> event) with <code>{ success: true, talent, accounts }</code>.<br>' +
-          '<b>accounts</b> matches the login response <code>accounts</code>: array of linked talent objects (tbl_talents rows as JSON), excluding the active profile.<br>' +
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>. The profile is always resolved from the socket session (talent_id in payload is ignored).<br>' +
+          '<b>Response:</b> Ack callback (or <code>profile:get:response</code> event) with <code>{ success: true, talent, accounts, progress, record_counts }</code>.<br>' +
           '<b>Alias:</b> <code>talent:profile:get</code>',
         fields: [],
         defaultPayload: {}
+      },
+      {
+        id: 'talent_edit_profile',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'edit:profile',
+        shortLabel: 'edit:profile (Partial Profile Update)',
+        target: 'Namespace: /talent',
+        description: 'Partially updates the talent profile resolved from the required <code>login_id</code> payload parameter. Only the fields provided in the payload are updated; all omitted fields remain unchanged.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Required param:</b> <code>login_id</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>edit:profile:response</code> event) with <code>{ data: { login_details, accounts } }</code>.',
+        fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id) used to resolve the talent to update' },
+          { name: 'first_name', type: 'string', required: false, values: 'e.g. "Ava"', note: 'Optional; cannot be empty if provided' },
+          { name: 'last_name', type: 'string', required: false, values: 'e.g. "Sinclair"', note: 'Optional' },
+          { name: 'email', type: 'string (email)', required: false, values: 'e.g. "ava@example.com"', note: 'Optional; must be unique' },
+          { name: 'phone_number', type: 'string|null', required: false, values: 'e.g. "(303) 555-0148"', note: 'Optional (alias: phone)' },
+          { name: 'instagram', type: 'string|null', required: false, values: 'e.g. "@avasinc"', note: 'Optional' },
+          { name: 'tiktok', type: 'string|null', required: false, values: 'e.g. "@avasinc"', note: 'Optional' },
+          { name: 'guardian_first_name', type: 'string|null', required: false, values: 'e.g. "Jane"', note: 'Optional' },
+          { name: 'guardian_last_name', type: 'string|null', required: false, values: 'e.g. "Sinclair"', note: 'Optional' },
+          { name: 'guardian_phone', type: 'string|null', required: false, values: 'e.g. "(303) 555-0199"', note: 'Optional' },
+          { name: 'profile_photo', type: 'string|null', required: false, values: 'Base64 image (data:image/...;base64,... or raw base64), URL, or null', note: 'Base64 images are saved to storage/app/public/talents/<id>/' }
+        ],
+        defaultPayload: {
+          login_id: 3,
+          phone_number: '(303) 555-0148',
+          instagram: '@avasinc'
+        }
+      },
+      {
+        id: 'talent_delete',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'delete:talent',
+        shortLabel: 'delete:talent (Soft Delete Talent)',
+        target: 'Namespace: /talent',
+        description: 'Soft-deletes the currently connected talent by setting deleted_at in tbl_talents, revoking active device sessions, and disconnecting the socket. Deleted talents cannot log in.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>delete:talent:response</code> event) with <code>{ success: true, deleted: true, talent_id, deleted_at, deleted_reason, message }</code>.',
+        fields: [
+          { name: 'deleted_reason', type: 'string', required: true, values: 'e.g. "No longer using the app"', note: 'Required reason for deleting the talent account' }
+        ],
+        defaultPayload: {
+          deleted_reason: 'No longer using the app'
+        }
       },
       {
         id: 'talent_device_fcm',
@@ -1125,8 +1163,8 @@
         await requestGuestToken(payload);
         return;
       }
-      if (ev.id === 'talent_register' || ev.id === 'talent_login') {
-        const endpoint = ev.id === 'talent_register' ? '/api/auth/talent/register' : '/api/auth/talent/login';
+      if (ev.id === 'talent_login') {
+        const endpoint = '/api/auth/talent/login';
         const base = serverUrlEl.value.trim().replace(/\/+$/, '');
         addLog('EMIT', `POST ${endpoint} ${JSON.stringify(payload)}`);
         const res = await fetch(`${base}${endpoint}`, {
@@ -1139,8 +1177,11 @@
           addLog('ERR', `POST ${endpoint} (${res.status}): ${JSON.stringify(data)}`);
           return;
         }
-        if (data.access_token) {
-          guestTokenEl.value = data.access_token;
+        const loginToken = data?.data?.login_details?.access_token
+          || data?.login_details?.access_token
+          || data?.access_token;
+        if (loginToken) {
+          guestTokenEl.value = loginToken;
           namespaceSelectEl.value = '/talent';
         }
         addLog('RECV', `POST ${endpoint} -> ${JSON.stringify(data)}`, data, ev.id);
@@ -1210,8 +1251,11 @@
         'talent:file:uploaded',
         'talent:notification',
         'dropbox:sign-url:response',
-        'account:switched',
         'profile:get:response',
+        'edit:profile:response',
+        'delete:talent:response',
+        'talent:records:list:response',
+        'resources:list:response',
         'message:new',
         'message:typing',
         'message:read',

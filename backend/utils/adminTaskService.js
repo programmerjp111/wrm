@@ -260,6 +260,37 @@ function getGroupScopeSteps(step, allSteps) {
     .sort((a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || (a.id - b.id));
 }
 
+/**
+ * True when an agent_approval / mark_attendance record is waiting for the talent
+ * submission of its immediately preceding sibling step. The lookup is scoped by
+ * record.talent_id so a linked parent/child profile can never satisfy it.
+ */
+function isApprovalWaitingOnTalent(record, allSteps, recordByTalentStep) {
+  const step = record?.step;
+  if (!step) return false;
+  const stepType = record?.metadata?.step_type || step.type || null;
+  if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
+  if (
+    record.approval_status === 'approved' ||
+    record.approval_status === 'not_required' ||
+    record.status === 'completed' ||
+    record.status === 'approved'
+  ) {
+    return false;
+  }
+  if (record.metadata?.source_record_id || record.metadata?.auto_completed_from_record_id) {
+    return false;
+  }
+  const groupSteps = getGroupScopeSteps(step, allSteps);
+  const idx = groupSteps.findIndex((s) => Number(s.id) === Number(step.id));
+  if (idx <= 0) return false;
+  const prevStep = groupSteps[idx - 1];
+  if (!TALENT_SUBMISSION_TYPES.has(prevStep.type)) return false;
+  const prevRec = recordByTalentStep.get(`${record.talent_id}:${prevStep.id}`);
+  if (!prevRec) return true;
+  return !['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(prevRec.submission_status);
+}
+
 function computeRecordLock(record, allSteps, recordByTalentStep, delegatedSourceIds = null) {
   const step = record.step;
   if (!step) return { locked: false, blocked_by_step: null };
@@ -407,13 +438,21 @@ async function getAdminTaskList({
     seenIds.add(Number(rec.id));
 
     const cls = classifyRecord(rec, rec.step);
+    const allStepsArr = [...allStepsMap.values()];
     const lock = cls.admin_action_required
-      ? computeRecordLock(rec, [...allStepsMap.values()], recordByTalentStep, delegatedSourceIds)
+      ? computeRecordLock(rec, allStepsArr, recordByTalentStep, delegatedSourceIds)
       : { locked: false, blocked_by_step: null };
+    // An agent approval that reviews a talent submission is not actionable until
+    // that same talent's submission exists (submitted/pending_approval/resubmitted).
+    const waitingOnTalentSubmission = cls.admin_action_required
+      && isApprovalWaitingOnTalent(rec, allStepsArr, recordByTalentStep);
+    const effectiveActionRequired = Boolean(cls.admin_action_required && !waitingOnTalentSubmission);
 
     let categoryKey = null;
     if (cls.admin_action_required) {
-      categoryKey = ADMIN_ACTION_CATEGORY[cls.admin_action_type] || 'agent_actions';
+      categoryKey = waitingOnTalentSubmission
+        ? (cls.admin_action_type === 'mark_attendance' ? 'attendance' : 'approvals')
+        : (ADMIN_ACTION_CATEGORY[cls.admin_action_type] || 'agent_actions');
     } else if (cls.rejected) {
       categoryKey = 'rejected';
     } else if (cls.completed) {
@@ -457,11 +496,12 @@ async function getAdminTaskList({
       category: categoryKey,
       admin_action_type: cls.admin_action_type,
       admin_action_label: cls.admin_action_label,
-      admin_action_required: Boolean(cls.admin_action_required && !lock.locked),
-      admin_action_pending: Boolean(cls.admin_action_required),
+      admin_action_required: Boolean(effectiveActionRequired && !lock.locked),
+      admin_action_pending: Boolean(cls.admin_action_required && !waitingOnTalentSubmission),
+      waiting_for_talent_submission: Boolean(waitingOnTalentSubmission),
       locked: Boolean(lock.locked),
       blocked_by_step: lock.blocked_by_step,
-      waiting_on: cls.waiting_on,
+      waiting_on: waitingOnTalentSubmission ? 'talent' : cls.waiting_on,
       status: rec.status,
       submission_status: rec.submission_status,
       approval_status: rec.approval_status,
@@ -591,6 +631,7 @@ module.exports = {
   isRecordComplete,
   computeDelegatedApprovalStepIds,
   getGroupScopeSteps,
+  isApprovalWaitingOnTalent,
   computeRecordLock,
   classifyRecord,
   isRecordWaitingForAdmin,

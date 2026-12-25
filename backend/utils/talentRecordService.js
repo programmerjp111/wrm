@@ -54,6 +54,139 @@ async function findImmediateNextStep(step, { transaction = null } = {}) {
   return idx >= 0 ? (groupSteps[idx + 1] || null) : null;
 }
 
+/**
+ * The previous sibling step in the same option/stage + group.
+ */
+async function findImmediatePreviousStep(step, { transaction = null } = {}) {
+  if (!step) return null;
+  const scopeWhere = step.option_id
+    ? { option_id: step.option_id }
+    : { stage_id: step.stage_id, option_id: null };
+  const groupSteps = await Step.findAll({
+    where: { ...scopeWhere, group_name: step.group_name ?? null },
+    attributes: ['id', 'type', 'sort_order'],
+    order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    transaction,
+  });
+  const idx = groupSteps.findIndex((s) => Number(s.id) === Number(step.id));
+  return idx > 0 ? groupSteps[idx - 1] : null;
+}
+
+const TALENT_SUBMISSION_STEP_TYPES = ['sign_document', 'upload_files', 'complete_quiz', 'talent_confirmation'];
+const TERMINAL_TALENT_SUBMISSION_STATUSES = ['submitted', 'pending_approval', 'resubmitted', 'approved'];
+
+/**
+ * Single source of truth for a record's workflow-level status, used by the
+ * talent workflow tree, the workflow:list socket records array, the admin task
+ * list and the workflow approvals API so every surface reports the same state.
+ *
+ * Returns one of:
+ *   locked | rejected | changes_requested | waiting_for_admin | waiting_for_talent |
+ *   pending_approval | completed | in_progress | assigned
+ */
+function deriveRecordWorkflowState(record, {
+  isLocked = false,
+  waitingForAdmin = false,
+  waitingForTalentSubmission = false,
+} = {}) {
+  if (!record) return 'not_created';
+  const sub = record.submission_status || 'assigned';
+  const appr = record.approval_status || 'pending';
+  const status = record.status || 'pending';
+
+  if (isLocked) return 'locked';
+  if (waitingForAdmin) return 'waiting_for_admin';
+  if (waitingForTalentSubmission) return 'waiting_for_talent';
+  if (appr === 'changes_requested' || sub === 'changes_requested') return 'changes_requested';
+  if (appr === 'rejected' || sub === 'rejected') return 'rejected';
+  if (appr === 'approved' || appr === 'not_required' || status === 'completed' || status === 'approved') {
+    return 'completed';
+  }
+  const stepType = record.metadata?.step_type || record.step_type || null;
+  const actor = record.metadata?.actor || record.actor || null;
+  const isAgentStep = actor === 'agent' || stepType === 'agent_approval' || stepType === 'mark_attendance';
+  if (isAgentStep && appr === 'pending') {
+    // Agent-owned approval/attendance step that is open and its talent submission
+    // is already in: waiting on the agent decision.
+    return 'pending_approval';
+  }
+  if (['submitted', 'pending_approval', 'resubmitted'].includes(sub)) {
+    return 'pending_approval';
+  }
+  if (status === 'in_progress' || sub === 'in_progress') return 'in_progress';
+  return 'assigned';
+}
+
+/**
+ * Find the talent submission record that an agent_approval / mark_attendance record
+ * is waiting on: the record linked through source_record_id, or the record of the
+ * immediately preceding sibling step for the SAME talent.
+ * Scoped by talent_id so a linked parent/child profile can never leak into it.
+ */
+async function findLinkedSubmissionRecord(approvalRecord, { prevStep = null, transaction = null } = {}) {
+  if (!approvalRecord) return null;
+  const srcId = approvalRecord.metadata?.source_record_id
+    || approvalRecord.metadata?.auto_completed_from_record_id;
+  if (srcId) {
+    const linked = await TalentRecord.findOne({
+      where: { id: Number(srcId), talent_id: approvalRecord.talent_id },
+      transaction,
+    });
+    if (linked) return linked;
+  }
+  if (!approvalRecord.step_id) return null;
+  let previous = prevStep;
+  if (!previous) {
+    const stepRow = await Step.findByPk(approvalRecord.step_id, {
+      attributes: ['id', 'stage_id', 'option_id', 'group_name', 'sort_order', 'type'],
+      transaction,
+    });
+    previous = await findImmediatePreviousStep(stepRow, { transaction });
+  }
+  if (!previous) return null;
+  return TalentRecord.findOne({
+    where: {
+      talent_id: approvalRecord.talent_id,
+      step_id: previous.id,
+      record_type: 'workflow_action',
+    },
+    order: [['id', 'DESC']],
+    transaction,
+  });
+}
+
+/**
+ * True when an approval-type record is still waiting for the talent submission
+ * it is supposed to review (not submitted yet / rejected & not resubmitted).
+ * Standalone agent steps (previous sibling is not a talent submission) return false.
+ */
+async function isApprovalAwaitingTalentSubmission(approvalRecord, { prevStep = undefined, transaction = null } = {}) {
+  const stepType = approvalRecord?.metadata?.step_type || null;
+  if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
+  const completed = approvalRecord?.approval_status === 'approved'
+    || approvalRecord?.status === 'completed'
+    || approvalRecord?.status === 'approved';
+  if (completed) return false;
+  if (approvalRecord?.metadata?.source_record_id || approvalRecord?.metadata?.auto_completed_from_record_id) {
+    return false;
+  }
+  let previous = prevStep;
+  if (previous === undefined) {
+    if (!approvalRecord.step_id) return false;
+    const stepRow = await Step.findByPk(approvalRecord.step_id, {
+      attributes: ['id', 'stage_id', 'option_id', 'group_name', 'sort_order', 'type'],
+      transaction,
+    });
+    previous = await findImmediatePreviousStep(stepRow, { transaction });
+  }
+  if (!previous || !TALENT_SUBMISSION_STEP_TYPES.includes(previous.type)) {
+    return false;
+  }
+  const source = await findLinkedSubmissionRecord(approvalRecord, { prevStep: previous, transaction });
+  if (!source) return true;
+  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(source.submission_status);
+}
+
 async function stepRequiresApproval(record) {
   const stepType = record?.metadata?.step_type || null;
   let stepSettings = record?.metadata?.settings || {};
@@ -997,12 +1130,53 @@ async function logTalentActivity(
   );
 }
 
+/**
+ * Per-step lock map for a talent within a single group/option scope.
+ * Returns Map<stepId, { isLocked, blockingStepId }>. Steps outside the talent's
+ * selected options are not considered.
+ */
+function computeGroupLockMap(stepsList, recordsByStepId) {
+  const groups = new Map();
+  for (const s of stepsList) {
+    const scope = s.option_id ? `opt:${s.option_id}` : `stage:${s.stage_id}`;
+    const key = `${scope}|grp:${s.group_name ?? ''}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  const lockByStepId = new Map();
+  for (const list of groups.values()) {
+    const ordered = [...list].sort(
+      (a, b) => ((a.sort_order ?? 0) - (b.sort_order ?? 0)) || (a.id - b.id)
+    );
+    let blocking = null;
+    for (const step of ordered) {
+      const rec = recordsByStepId.get(Number(step.id)) || null;
+      if (blocking) {
+        lockByStepId.set(Number(step.id), { isLocked: true, blockingStepId: Number(blocking.id) });
+      } else {
+        lockByStepId.set(Number(step.id), { isLocked: false, blockingStepId: null });
+      }
+      if (!blocking && !isStepRecordComplete(rec, step.type)) {
+        blocking = step;
+      }
+    }
+  }
+  return lockByStepId;
+}
+
 module.exports = {
   ALLOWED_RECORD_TYPES,
   SUBMISSION_STATUSES,
   APPROVAL_STATUSES,
   stepRequiresApproval,
   isStepRecordComplete,
+  deriveRecordWorkflowState,
+  computeGroupLockMap,
+  findImmediatePreviousStep,
+  TALENT_SUBMISSION_STEP_TYPES,
+  TERMINAL_TALENT_SUBMISSION_STATUSES,
+  findLinkedSubmissionRecord,
+  isApprovalAwaitingTalentSubmission,
   checkStepUnlockedInGroup,
   activateSiblingAgentApproval,
   executeStageRules,

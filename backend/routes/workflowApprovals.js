@@ -12,6 +12,7 @@ const {
   computeDelegatedApprovalStepIds,
   computeRecordLock,
 } = require('../utils/adminTaskService');
+const { isApprovalAwaitingTalentSubmission } = require('../utils/talentRecordService');
 
 const INCLUDES = [
   {
@@ -166,15 +167,18 @@ router.get('/', async (req, res) => {
     // Only hide an unactivated agent_approval step when it is delegated from a
     // preceding talent submission step. Standalone agent_approval steps (e.g. after
     // an assign_agent step) stay visible as agent actions.
+    // Talent-scoped: the submission looked up is always the SAME talent's record,
+    // so a linked parent/child profile's submission can never unlock this approval.
     const waitingRecordIds = new Set();
     for (const r of allScopedInitial) {
       const sType = r.step?.type || r.metadata?.step_type || null;
-      if (sType !== 'agent_approval') continue;
+      if (sType !== 'agent_approval' && sType !== 'mark_attendance') continue;
       if (r.metadata?.source_record_id || r.metadata?.auto_completed_from_record_id) continue;
       if (['approved', 'rejected'].includes(r.approval_status) || r.status === 'completed') continue;
       const prevStep = previousStepByStepId.get(Number(r.step_id));
       if (!prevStep || !TALENT_SUBMISSION_TYPES.has(prevStep.type)) continue;
-      if (r.submission_status === 'assigned') waitingRecordIds.add(Number(r.id));
+      const awaiting = await isApprovalAwaitingTalentSubmission(r, { prevStep });
+      if (awaiting) waitingRecordIds.add(Number(r.id));
     }
     const allScoped = allScopedInitial.filter((r) => !waitingRecordIds.has(Number(r.id)));
 

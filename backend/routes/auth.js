@@ -15,6 +15,7 @@ const {
   createTalentLogin,
   findTalentLoginByEmail,
   getAccessibleTalentAccounts,
+  buildLoginAccountsPayload,
 } = require('../utils/talentLoginService');
 
 function generateAccessToken(userId, userType = 'talent', claims = {}) {
@@ -192,17 +193,28 @@ router.post('/talent/login', async (req, res) => {
       return res.status(401).json({ message: 'Invalid credentials.' });
     }
 
-    const talent = await Talent.findOne({ where: { login_id: login.id } });
-    if (!talent) {
-      return res.status(401).json({ message: 'Invalid credentials.' });
+    const { primaryTalent, optionalTalents } = await buildLoginAccountsPayload(login);
+
+    const activeTalent = primaryTalent || optionalTalents[0] || null;
+    if (!activeTalent) {
+      const deletedTalent = await Talent.findOne({
+        where: {
+          [Op.or]: [{ login_id: login.id }, { optional_id: login.id }],
+          deleted_at: { [Op.ne]: null },
+        },
+      });
+      if (deletedTalent) {
+        return res.status(403).json({
+          message: 'This account has been deleted and cannot log in. Please contact support.',
+        });
+      }
     }
 
-    const { primary, accounts } = await getAccessibleTalentAccounts(login.id, talent.id);
-
-    const accessToken = generateAccessToken(talent.id, 'talent', {
-      email: talent.email,
+    const subjectId = activeTalent ? activeTalent.id : login.id;
+    const accessToken = generateAccessToken(subjectId, 'talent', {
+      email: activeTalent ? activeTalent.email : login.email,
       login_id: login.id,
-      primary_talent_id: primary?.id ?? talent.id,
+      primary_talent_id: primaryTalent?.id ?? (activeTalent ? activeTalent.id : null),
     });
 
     await login.update({
@@ -211,181 +223,26 @@ router.post('/talent/login', async (req, res) => {
       fcm_token: body.fcm_token ? String(body.fcm_token).trim() : login.fcm_token,
     });
 
-    const device = await upsertDeviceSession({
-      userId: talent.id,
+    await upsertDeviceSession({
+      userId: subjectId,
       userType: 'talent',
       req,
       body,
       accessToken,
     });
 
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const { login_details, accounts } = await buildLoginAccountsPayload(login, accessToken, baseUrl);
+
     res.json({
-      talent: talent.toJSON(),
-      accounts: accounts.map((row) => row.toJSON()),
-      access_token: accessToken,
-      device,
+      data: {
+        login_details,
+        accounts,
+      },
     });
   } catch (err) {
     console.error('Talent login error:', err);
     res.status(500).json({ message: err.message || 'Login failed' });
-  }
-});
-
-// POST /api/auth/talent/register (activate invited profile or create new talent account)
-router.post('/talent/register', async (req, res) => {
-  const t = await sequelize.transaction();
-  try {
-    const body = req.body || {};
-    const { password } = body;
-    const normalizedEmail = normalizeEmail(body.email);
-    if (!normalizedEmail || !password) {
-      await t.rollback();
-      return res.status(400).json({ message: 'Email and password are required.' });
-    }
-
-    const passwordHash = await bcrypt.hash(String(password), 10);
-    const nameParts = resolveNameParts(body);
-    const guardianParts = resolveGuardianParts(body);
-    const phone = normalizeNullable(body.phone_number ?? body.phone);
-    const rawCcEmail = body.cc_email !== undefined ? body.cc_email : body.guardian_email;
-    const ccEmail = normalizeNullable(rawCcEmail);
-
-    let talent = await Talent.findOne({ where: { email: normalizedEmail }, transaction: t });
-    let login = await TalentLogin.findOne({ where: { email: normalizedEmail }, transaction: t });
-    if (!login && talent?.login_id) {
-      login = await TalentLogin.findByPk(talent.login_id, { transaction: t });
-    }
-
-    if (login && login.password) {
-      await t.rollback();
-      return res.status(409).json({ message: 'An account with this email is already registered.' });
-    }
-
-    if (!talent) {
-      if (!nameParts.first_name) {
-        await t.rollback();
-        return res.status(400).json({ message: 'First name is required.' });
-      }
-
-      // If a CC/guardian email matches an existing talent login, link its login id as optional_id.
-      let linkedOptionalId = null;
-      if (ccEmail && ccEmail !== normalizedEmail) {
-        const ccLogin = await findTalentLoginByEmail(ccEmail, { transaction: t });
-        if (ccLogin) linkedOptionalId = Number(ccLogin.id);
-      }
-
-      const talentCode = await generateUniqueTalentCode(t);
-      login = await createTalentLogin({
-        email: normalizedEmail,
-        passwordHash,
-        isActive: true,
-        isPasswordUpdated: true,
-        transaction: t,
-      });
-
-      talent = await Talent.create(
-        {
-          talent_code: talentCode,
-          login_id: login.id,
-          optional_id: linkedOptionalId,
-          email: normalizedEmail,
-          cc_email: ccEmail,
-          first_name: nameParts.first_name,
-          last_name: nameParts.last_name,
-          phone_number: phone,
-          guardian_first_name: guardianParts.guardian_first_name ?? null,
-          guardian_last_name: guardianParts.guardian_last_name ?? null,
-          guardian_phone: normalizeNullable(body.guardian_phone),
-          instagram: normalizeNullable(body.instagram),
-          tiktok: normalizeNullable(body.tiktok),
-          type: body.type || 'Model',
-          division: normalizeNullable(body.division),
-          location: body.location || 'In town',
-        },
-        { transaction: t }
-      );
-    } else {
-      if (login) {
-        await login.update(
-          {
-            email: normalizedEmail,
-            password: passwordHash,
-            is_active: true,
-            is_password_updated: true,
-          },
-          { transaction: t }
-        );
-      } else {
-        login = await createTalentLogin({
-          email: normalizedEmail,
-          passwordHash,
-          isActive: true,
-          isPasswordUpdated: true,
-          transaction: t,
-        });
-      }
-
-      const talentUpdates = { login_id: login.id };
-      if (nameParts.first_name) talentUpdates.first_name = nameParts.first_name;
-      if (nameParts.last_name) talentUpdates.last_name = nameParts.last_name;
-      if (phone) talentUpdates.phone_number = phone;
-      if (ccEmail) {
-        talentUpdates.cc_email = ccEmail;
-        if (ccEmail !== normalizedEmail) {
-          const ccLogin = await findTalentLoginByEmail(ccEmail, {
-            excludeLoginId: login.id,
-            transaction: t,
-          });
-          if (ccLogin && !ccLogin.is_self) talentUpdates.optional_id = Number(ccLogin.id);
-        }
-      }
-      if (body.guardian_phone) talentUpdates.guardian_phone = normalizeNullable(body.guardian_phone);
-      if (guardianParts.guardian_first_name !== undefined) {
-        talentUpdates.guardian_first_name = guardianParts.guardian_first_name;
-      }
-      if (guardianParts.guardian_last_name !== undefined) {
-        talentUpdates.guardian_last_name = guardianParts.guardian_last_name;
-      }
-      if (body.instagram !== undefined) talentUpdates.instagram = normalizeNullable(body.instagram);
-      if (body.tiktok !== undefined) talentUpdates.tiktok = normalizeNullable(body.tiktok);
-      await talent.update(talentUpdates, { transaction: t });
-    }
-
-    await t.commit();
-
-    const accessToken = generateAccessToken(talent.id, 'talent', {
-      email: talent.email,
-      login_id: talent.login_id,
-      primary_talent_id: talent.id,
-    });
-    if (login) {
-      await login.update({
-        token: accessToken,
-        device_id: body.device_id ? String(body.device_id).trim() : login.device_id,
-        fcm_token: body.fcm_token ? String(body.fcm_token).trim() : login.fcm_token,
-      });
-    }
-
-    const device = await upsertDeviceSession({
-      userId: talent.id,
-      userType: 'talent',
-      req,
-      body,
-      accessToken,
-    });
-
-    res.status(201).json({
-      talent: talent.toJSON(),
-      access_token: accessToken,
-      device,
-    });
-  } catch (err) {
-    await t.rollback();
-    if (err?.name === 'SequelizeUniqueConstraintError') {
-      return res.status(409).json({ message: 'An account with this email already exists.' });
-    }
-    console.error('Talent register error:', err);
-    res.status(500).json({ message: err.message || 'Registration failed' });
   }
 });
 

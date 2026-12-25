@@ -59,6 +59,8 @@ const Talent = sequelize.define('Talent', {
       return typeof val === 'string' ? JSON.parse(val) : val;
     },
   },
+  deleted_at: { type: DataTypes.DATE, allowNull: true, defaultValue: null },
+  deleted_reason: { type: DataTypes.TEXT, allowNull: true, defaultValue: null },
 }, {
   tableName: 'tbl_talents',
   timestamps: true,

@@ -23,6 +23,7 @@ const {
   buildDerivedJourney,
   logTalentActivity,
   resolveStageAgentId,
+  isApprovalAwaitingTalentSubmission,
 } = require('../utils/talentRecordService');
 const { emitTalentWorkflowEvent, emitTalentNotification } = require('../sockets');
 const { resolveTalentId } = require('../utils/idCrypto');
@@ -732,6 +733,25 @@ router.post('/:recordId/review', upload.single('agent_file'), async (req, res) =
     if (record.approval_status === 'not_required') {
       await t.rollback();
       return res.status(400).json({ message: 'This step does not require agent approval.' });
+    }
+
+    if (
+      record.approval_status === 'approved' ||
+      record.status === 'completed' ||
+      record.status === 'approved'
+    ) {
+      await t.rollback();
+      return res.status(400).json({ message: 'This step is already completed.' });
+    }
+
+    // Talent-scoped: an agent approval step that reviews this talent's submission
+    // can only be acted on once THIS talent's submission exists. A linked
+    // parent/child profile's submission must never unlock it.
+    if (await isApprovalAwaitingTalentSubmission(record, { transaction: t })) {
+      await t.rollback();
+      return res.status(400).json({
+        message: 'The talent has not submitted this step yet, so there is nothing to review.',
+      });
     }
 
     const {
@@ -1510,6 +1530,19 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
 
     const action = String(body.action || '').trim();
     const isAgentOwned = actor === 'agent' || stepType === 'agent_approval';
+
+    // An approval step that reviews a talent submission is only actionable once
+    // THIS talent's submission exists (never from a linked profile's submission).
+    if (
+      isAgentOwned
+      && !['reject', 'not_attended'].includes(String(body.decision || body.action || '').toLowerCase())
+      && await isApprovalAwaitingTalentSubmission(record, { transaction: t })
+    ) {
+      await t.rollback();
+      return res.status(400).json({
+        message: 'The talent has not submitted the previous step yet, so this action is not available.',
+      });
+    }
 
     if (action === 'provide_info') {
       const templateFields = Array.isArray(settings.accessFields) ? settings.accessFields : [];
