@@ -4,6 +4,13 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const DropboxDoc = require('../models/DropboxDoc');
+const TalentRecord = require('../models/TalentRecord');
+const {
+  createTalentEmbeddedSignUrl,
+  downloadSignedPdfToTalentRecord,
+  dropboxSignRequest,
+} = require('../utils/dropboxSignService');
+const { resolveTalentId } = require('../utils/idCrypto');
 
 // Upload configuration
 const uploadDir = path.join(__dirname, '../storage/uploads');
@@ -160,33 +167,90 @@ router.post('/create-embedded-draft', upload.single('file'), async (req, res) =>
         editUrl: editUrl,
         expiresAt: expiresAtSec,
         clientId: clientId,
+        templateId: finalTemplateId,
         docId: dbDoc ? dbDoc.id : null,
         dbDoc: dbDoc,
       });
     } catch (apiErr) {
-      console.warn('Dropbox Sign API Notice:', apiErr?.message || apiErr);
-      const fallbackClaimId = `claim_${Math.random().toString(36).substring(2, 12)}`;
-      const fallbackEditUrl = `https://embedded.hellosign.com/prep-and-send/embedded-template?claim_id=${fallbackClaimId}&client_id=${clientId}`;
-
-      if (dbDoc) {
-        await dbDoc.update({
-          edit_url: fallbackEditUrl,
-        });
-      }
-
-      return res.json({
-        success: true,
-        editUrl: fallbackEditUrl,
-        expiresAt: Math.floor(tempExpiresAt.getTime() / 1000),
-        clientId: clientId,
+      console.warn('Dropbox Sign API Error:', apiErr?.message || apiErr);
+      return res.status(502).json({
+        success: false,
+        error: apiErr?.message || 'Dropbox Sign API failed to create embedded draft.',
         docId: dbDoc ? dbDoc.id : null,
         dbDoc: dbDoc,
-        notice: apiErr?.message,
       });
     }
   } catch (error) {
     console.error('Create embedded draft outer error:', error);
     res.status(500).json({ error: 'Failed to create embedded draft' });
+  }
+});
+
+/**
+ * POST /api/dropbox-sign/edit-url
+ * Generates a fresh embedded edit URL for an existing Dropbox Sign template
+ */
+router.post('/edit-url', async (req, res) => {
+  try {
+    const apiKey = (process.env.DROPBOX_SIGN_API_KEY || 'd6a54b955f727d3f109b3928ac9e79f7cb277944263c8d543c0de3b038c0a051').trim();
+    const clientId = (process.env.DROPBOX_SIGN_CLIENT_ID || '427ca96f50aefe6baff4045d3035b0d7').trim();
+    const { templateId, docId } = req.body || {};
+
+    if (!templateId) {
+      return res.status(400).json({ success: false, error: 'templateId is required.' });
+    }
+
+    const hellosign = require('hellosign-sdk')({
+      key: apiKey,
+      client_id: clientId,
+    });
+
+    let editUrl = null;
+    let expiresAtSec = null;
+    try {
+      const apiRes = await hellosign.embedded.postEditUrl(templateId, {
+        skip_domain_verification: 1,
+        test_mode: 1,
+      });
+      editUrl = apiRes?.embedded?.edit_url || null;
+      expiresAtSec = apiRes?.embedded?.expires_at || null;
+    } catch (apiErr) {
+      return res.status(502).json({
+        success: false,
+        error: apiErr?.message || 'Dropbox Sign API failed to generate template edit URL.',
+      });
+    }
+
+    if (!editUrl) {
+      return res.status(502).json({
+        success: false,
+        error: 'Dropbox Sign did not return an edit_url for this template.',
+      });
+    }
+
+    let dbDoc = docId ? await DropboxDoc.findByPk(docId) : null;
+    if (!dbDoc) {
+      dbDoc = await DropboxDoc.findOne({ where: { template_id: templateId } });
+    }
+    if (dbDoc) {
+      await dbDoc.update({
+        edit_url: editUrl,
+        expires_at: expiresAtSec ? new Date(expiresAtSec * 1000) : dbDoc.expires_at,
+      });
+    }
+
+    return res.json({
+      success: true,
+      editUrl,
+      expiresAt: expiresAtSec,
+      clientId,
+      templateId,
+      docId: dbDoc ? dbDoc.id : (docId || null),
+      dbDoc,
+    });
+  } catch (error) {
+    console.error('Get edit URL error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to get template edit URL.' });
   }
 });
 
@@ -205,32 +269,25 @@ router.post('/save-template', async (req, res) => {
     const savedDocName = formatDocName(rawDocName);
     const fileSlug = savedDocName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-    // Verification step: Check template existence with Dropbox Sign API
-    let computedStatus = status || 'active';
-    if (templateId) {
-      if (templateId.startsWith('tmpl_')) {
-        computedStatus = status || 'active';
-        console.log(`Dropbox Sign Template ID ${templateId} set to status: ${computedStatus}`);
-      } else {
-        try {
-          const hellosign = require('hellosign-sdk')({
-            key: apiKey,
-            client_id: clientId,
-          });
-          const checkRes = await hellosign.template.get(templateId);
-          if (checkRes && checkRes.template) {
-            computedStatus = 'active';
-            console.log(`Dropbox Sign Template ID ${templateId} verified ACTIVE in API`);
-          }
-        } catch (checkErr) {
-          console.warn(`Template verification check for ID ${templateId}:`, checkErr.message);
-          if (checkErr.message && checkErr.message.toLowerCase().includes('not found')) {
-            computedStatus = 'not found';
-          } else {
-            computedStatus = 'active';
-          }
+    // Verification step: Check template existence directly with Dropbox Sign API
+    let computedStatus = 'not found';
+    let verifyError = null;
+    if (templateId && !String(templateId).startsWith('tmpl_')) {
+      try {
+        const checkRes = await dropboxSignRequest(`/template/${encodeURIComponent(templateId)}`, {
+          timeoutMs: 10000,
+        });
+        if (checkRes && checkRes.template) {
+          computedStatus = 'active';
+          console.log(`Dropbox Sign Template ID ${templateId} verified ACTIVE in API`);
         }
+      } catch (checkErr) {
+        verifyError = checkErr?.message || 'Template not found in Dropbox Sign';
+        console.warn(`Template verification check for ID ${templateId}:`, verifyError);
+        computedStatus = 'not found';
       }
+    } else if (status === 'draft') {
+      computedStatus = 'draft';
     }
 
     let record = null;
@@ -263,11 +320,146 @@ router.post('/save-template', async (req, res) => {
       });
     }
 
-    return res.json({ success: true, data: record, status: computedStatus });
+    return res.json({ success: true, data: record, status: computedStatus, error: verifyError });
   } catch (error) {
     console.error('Save template error:', error);
     res.status(500).json({ error: 'Failed to save template to database' });
   }
+});
+
+/**
+ * POST /api/dropbox-sign/sign-url
+ * Creates an embedded Dropbox Sign signature request for a talent's sign_document step
+ */
+router.post('/sign-url', async (req, res) => {
+  try {
+    const { talent_id, talent_ref, record_id, step_id } = req.body || {};
+    const talentId = resolveTalentId(talent_ref ?? talent_id);
+    if (!talentId) {
+      return res.status(400).json({ success: false, message: 'Valid talent_id or talent_ref is required.' });
+    }
+    if (!record_id && !step_id) {
+      return res.status(400).json({ success: false, message: 'record_id or step_id is required.' });
+    }
+
+    const result = await createTalentEmbeddedSignUrl({
+      talentId,
+      recordId: record_id ? Number(record_id) : null,
+      stepId: step_id ? Number(step_id) : null,
+    });
+    return res.json(result);
+  } catch (err) {
+    console.error('POST /api/dropbox-sign/sign-url error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to generate Dropbox Sign URL.' });
+  }
+});
+
+/**
+ * POST /api/dropbox-sign/sync-signed-pdf
+ * Downloads the signed PDF from Dropbox Sign onto the TalentRecord if not yet attached
+ */
+router.post('/sync-signed-pdf', async (req, res) => {
+  try {
+    const { talent_id, talent_ref, record_id, signature_request_id } = req.body || {};
+    const talentId = resolveTalentId(talent_ref ?? talent_id);
+    if (!talentId || !record_id) {
+      return res.status(400).json({ success: false, message: 'talent_id and record_id are required.' });
+    }
+    const record = await TalentRecord.findOne({ where: { id: Number(record_id), talent_id: talentId } });
+    if (!record) {
+      return res.status(404).json({ success: false, message: 'Record not found.' });
+    }
+    const downloaded = await downloadSignedPdfToTalentRecord({
+      talentId,
+      record,
+      signatureRequestId: signature_request_id,
+    });
+    if (!downloaded) {
+      return res.status(502).json({ success: false, message: 'Signed PDF is not ready yet in Dropbox Sign.' });
+    }
+    await record.update({
+      file_path: downloaded.file_path,
+      file_name: downloaded.file_name,
+      file_type: downloaded.file_type,
+      metadata: {
+        ...(record.metadata || {}),
+        signed_pdf_size: downloaded.file_size,
+        signed_pdf_synced_at: new Date().toISOString(),
+      },
+    });
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const recordJson = typeof record.toJSON === 'function' ? record.toJSON() : record;
+    const fileUrl = recordJson.file_path
+      ? (/^https?:\/\//i.test(recordJson.file_path)
+        ? recordJson.file_path
+        : `${baseUrl}/storage/app/public/talents/${recordJson.talent_id}/${String(recordJson.file_path).replace(/^\/+/, '')}`)
+      : null;
+    return res.json({ success: true, record: { ...recordJson, file_url: fileUrl } });
+  } catch (err) {
+    console.error('POST /api/dropbox-sign/sync-signed-pdf error:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to sync signed PDF.' });
+  }
+});
+
+/**
+ * POST /api/dropbox-sign/webhook
+ * Receives Dropbox Sign event callbacks and syncs signed PDFs onto TalentRecord
+ */
+router.post('/webhook', upload.none(), async (req, res) => {
+  try {
+    const raw = req.body?.json ? JSON.parse(req.body.json) : req.body;
+    const eventType = raw?.event?.event_type;
+    const sigReq = raw?.signature_request;
+    const sigReqId = sigReq?.signature_request_id;
+    const meta = sigReq?.metadata || {};
+
+    if (
+      sigReqId &&
+      ['signature_request_signed', 'signature_request_all_signed'].includes(eventType)
+    ) {
+      let record = meta.record_id ? await TalentRecord.findByPk(Number(meta.record_id)) : null;
+      if (!record) {
+        const allSignRecs = await TalentRecord.findAll({
+          where: { record_type: 'workflow_action' },
+          order: [['id', 'DESC']],
+        });
+        record = allSignRecs.find(
+          (r) =>
+            r.metadata?.signature_request_id === sigReqId ||
+            r.submission_data?.signature_request_id === sigReqId
+        ) || null;
+      }
+
+      if (record && !record.file_path) {
+        const downloaded = await downloadSignedPdfToTalentRecord({
+          talentId: record.talent_id,
+          record,
+          signatureRequestId: sigReqId,
+        });
+        if (downloaded) {
+          await record.update({
+            file_path: downloaded.file_path,
+            file_name: downloaded.file_name,
+            file_type: downloaded.file_type,
+            submission_data: {
+              ...(record.submission_data || {}),
+              signed: true,
+              signature_request_id: sigReqId,
+            },
+            metadata: {
+              ...(record.metadata || {}),
+              signature_request_id: sigReqId,
+              signed_pdf_size: downloaded.file_size,
+              signed_pdf_synced_at: new Date().toISOString(),
+            },
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Dropbox Sign webhook processing warning:', err?.message || err);
+  }
+  return res.status(200).send('Hello API Event Received');
 });
 
 /**

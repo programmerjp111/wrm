@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Socket.IO Client — Workbench</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --dark: #0f172a;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --indigo: #4338ca;
+      --indigo-bg: #e0e7ff;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 13px; }
+
+    /* Top Header */
+    .topbar {
+      height: 50px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .logo-circle {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--primary); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 13px;
+    }
+    .app-title { font-weight: 700; font-size: 15px; color: var(--text); }
+    .ver-badge {
+      background: #f1f5f9; border: 1px solid var(--border);
+      color: var(--muted); border-radius: 5px; padding: 2px 7px;
+      font-size: 11px; font-weight: 600; font-family: var(--mono);
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600;
+      background: #f1f5f9; color: var(--muted); border: 1px solid var(--border);
+    }
+    .status-pill.connected { background: var(--green-bg); color: var(--green); border-color: #bbf7d0; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+    .status-pill.connected .dot { background: var(--green); }
+    .workbench-badge {
+      background: var(--primary); color: #fff;
+      border-radius: 6px; padding: 5px 12px;
+      font-size: 12px; font-weight: 600;
+    }
+
+    /* Main Layout */
+    .layout { display: flex; height: calc(100vh - 50px); overflow: hidden; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 265px; flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .sidebar-head {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-title-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .sidebar-title { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; }
+    .count-pill {
+      background: #f1f5f9; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+    }
+    .search-input {
+      width: 100%; padding: 6px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #f8fafc;
+      font-size: 12.5px; color: var(--text); outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); background: #fff; }
+    .sidebar-list { flex: 1; overflow-y: auto; padding: 8px; }
+    .module-label {
+      font-size: 10.5px; font-weight: 700; color: #94a3b8;
+      letter-spacing: 0.05em; padding: 8px 8px 4px; text-transform: uppercase;
+    }
+    .event-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 7px; cursor: pointer;
+      border: 1px solid transparent; margin-bottom: 2px;
+    }
+    .event-item:hover { background: #f8fafc; }
+    .event-item.active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+    }
+    .event-item-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .event-item.active .event-item-name { color: var(--primary); }
+    .event-item-sub { font-size: 11px; color: var(--muted); }
+    .tag {
+      font-size: 10px; font-weight: 700; padding: 2px 6px;
+      border-radius: 4px; letter-spacing: 0.03em; flex-shrink: 0;
+    }
+    .tag-guest { background: var(--indigo-bg); color: var(--indigo); }
+    .tag-public { background: var(--green-bg); color: var(--green); }
+    .tag-private { background: var(--red-bg); color: var(--red); }
+    .tag-http { background: var(--amber-bg); color: var(--amber); }
+    .sidebar-foot {
+      padding: 8px 14px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between;
+      font-size: 11px; color: var(--muted); font-family: var(--mono);
+    }
+
+    /* Main Workspace */
+    .workspace { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden; flex-shrink: 0;
+    }
+    .card-head {
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: #fcfcfd;
+    }
+    .card-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+    .card-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+    .card-body { padding: 14px 16px; }
+
+    /* Form Controls */
+    .conn-grid { display: grid; grid-template-columns: 1fr 0.65fr 1.3fr auto auto; gap: 10px; align-items: end; }
+    .guest-grid { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 10px; align-items: end; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+    .field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .input, .select {
+      width: 100%; height: 34px; padding: 0 10px; border-radius: 6px;
+      border: 1px solid var(--border-strong); background: #fff;
+      font-size: 12.5px; color: var(--text); outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--primary); }
+    .btn {
+      height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid transparent;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-outline { background: #fff; border-color: var(--border-strong); color: var(--text); }
+    .btn-outline:hover { background: #f8fafc; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+    /* Emit Event Split */
+    .emit-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; }
+    .emit-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+    .emit-label { font-size: 12px; font-weight: 600; color: var(--text); }
+    .emit-sub { font-size: 11px; color: var(--muted); }
+
+    .doc-box {
+      margin-top: 10px; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; background: #fff;
+    }
+    .doc-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .doc-event-badge {
+      background: #e2e8f0; color: #334155; font-family: var(--mono);
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    }
+    .doc-event-name { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+    .doc-desc { font-size: 12.5px; color: #334155; margin: 0 0 10px; }
+    .doc-callout {
+      background: var(--primary-soft); border: 1px solid var(--primary-border);
+      border-radius: 7px; padding: 10px 12px; font-size: 12px; color: #1e3a8a;
+      line-height: 1.6;
+    }
+    .doc-callout code {
+      background: rgba(255,255,255,0.75); padding: 1px 5px; border-radius: 4px;
+      font-family: var(--mono); font-size: 11.5px; color: #1d4ed8;
+    }
+    .fields-wrap { margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; max-height: 240px; overflow-y: auto; }
+    .fields-head { position: sticky; top: 0; z-index: 2; background: #f8fafc; padding: 6px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
+    .fields-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .fields-table th { position: sticky; top: 27px; z-index: 1; text-align: left; padding: 6px 8px; background: #fcfcfd; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    .fields-table td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
+    .fields-table tr:last-child td { border-bottom: none; }
+    .fields-table code { font-family: var(--mono); font-size: 11px; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; color: #0f172a; }
+    .req-yes { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; background: var(--red-bg); color: var(--red); }
+    .req-no { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; background: #f1f5f9; color: var(--muted); }
+    .shortcut-hint { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+    kbd {
+      background: #f1f5f9; border: 1px solid var(--border-strong);
+      border-radius: 4px; padding: 1px 5px; font-family: var(--mono); font-size: 11px;
+    }
+
+    /* JSON Editor */
+    .editor-wrap {
+      border-radius: 8px; overflow: hidden; border: 1px solid #1e293b;
+      background: var(--dark); display: flex; flex-direction: column;
+    }
+    .json-textarea {
+      width: 100%; min-height: 220px; padding: 12px 14px;
+      background: var(--dark); color: #e2e8f0; border: 0; outline: none;
+      font-family: var(--mono); font-size: 12.5px; line-height: 1.5; resize: vertical;
+    }
+    .editor-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 12px; background: #0b1220; border-top: 1px solid #1e293b;
+      font-size: 11.5px; font-family: var(--mono);
+    }
+    .json-valid { color: #4ade80; }
+    .json-invalid { color: #f87171; }
+    .bytes-info { color: #94a3b8; }
+    .emit-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+    /* Console */
+    .console-tools { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+    .console-body {
+      background: var(--dark); color: #cbd5e1;
+      font-family: var(--mono); font-size: 12px; line-height: 1.55;
+      padding: 12px 14px; min-height: 130px; max-height: 420px; overflow-y: auto;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    }
+    .log-info { color: #38bdf8; }
+    .log-emit { color: #a78bfa; }
+    .log-recv { color: #4ade80; }
+    .log-err { color: #f87171; }
+    .log-actions { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: middle; }
+    .log-btn {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 4px; padding: 1px 7px; font-family: var(--sans);
+      font-size: 10.5px; font-weight: 600; cursor: pointer;
+    }
+    .log-btn:hover { background: #334155; color: #fff; }
+
+    /* JSON Viewer Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px; z-index: 1000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(980px, 100%); max-height: 88vh; background: #0f172a;
+      border: 1px solid #334155; border-radius: 10px; overflow: hidden;
+      display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; background: #0b1220; border-bottom: 1px solid #1e293b;
+      color: #f8fafc;
+    }
+    .modal-title { font-family: var(--mono); font-size: 13px; font-weight: 700; }
+    .modal-meta { font-family: var(--mono); font-size: 11px; color: #94a3b8; margin-left: 8px; }
+    .modal-actions { display: flex; align-items: center; gap: 8px; }
+    .modal-pre {
+      margin: 0; padding: 16px; overflow: auto; flex: 1;
+      font-family: var(--mono); font-size: 12px; line-height: 1.55;
+      color: #e2e8f0; background: #0f172a; white-space: pre;
+    }
+
+    @media (max-width: 960px) {
+      .layout { flex-direction: column; height: auto; }
+      .sidebar { width: 100%; max-height: 240px; }
+      .conn-grid, .guest-grid, .emit-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="logo-circle">S</span>
+      <span class="app-title">Socket.IO Client</span>
+      <span class="ver-badge">v4.8</span>
+      <span id="topStatus" class="status-pill"><span class="dot"></span>Disconnected</span>
+    </div>
+    <span class="workbench-badge">Workbench</span>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="sidebar-title-row">
+          <span class="sidebar-title">SOCKET EVENTS</span>
+          <span id="eventCount" class="count-pill">3 total</span>
+        </div>
+        <input id="eventSearch" class="search-input" placeholder="Search events..." />
+      </div>
+      <div id="eventList" class="sidebar-list"></div>
+      <div class="sidebar-foot">
+        <span>Engine.IO v4</span>
+        <span>polling + ws</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <!-- Connection Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Connection</span>
+          <span id="nsMeta" class="card-meta">Namespace: /public &middot; SID: --</span>
+        </div>
+        <div class="card-body">
+          <div class="conn-grid">
+            <div class="field">
+              <label for="serverUrl">Server URL</label>
+              <input id="serverUrl" class="input" />
+            </div>
+            <div class="field">
+              <label for="namespaceSelect">Namespace</label>
+              <select id="namespaceSelect" class="select">
+                <option value="/public">/public (Guest)</option>
+                <option value="/talent">/talent (Talent App)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="guestToken">Token (Guest Token or Talent access_token)</label>
+              <input id="guestToken" class="input" placeholder="Paste token or generate/login below" />
+            </div>
+            <span id="connStatus" class="status-pill" style="height: 34px;"><span class="dot"></span>Disconnected</span>
+            <button id="btnConnect" class="btn btn-primary">Connect</button>
+          </div>
+
+          <div class="guest-grid">
+            <div class="field">
+              <label for="appKey">X-App-Key</label>
+              <input id="appKey" class="input" value="wrm-app-key" />
+            </div>
+            <div class="field">
+              <label for="deviceId">device_id</label>
+              <input id="deviceId" class="input" value="web-device-001" />
+            </div>
+            <div class="field">
+              <label for="platform">platform</label>
+              <input id="platform" class="input" value="web" />
+            </div>
+            <div class="field">
+              <label for="deviceName">device_name</label>
+              <input id="deviceName" class="input" value="Chrome Browser" />
+            </div>
+            <button id="btnGenToken" class="btn btn-outline">Get Guest Token</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Emit Event Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Emit Event</span>
+          <span class="card-meta">Ack Timeout: 10000ms</span>
+        </div>
+        <div class="card-body">
+          <div class="emit-grid">
+            <div>
+              <div class="emit-label-row">
+                <span class="emit-label">Target Event Name</span>
+                <span class="emit-sub">Grouped by module</span>
+              </div>
+              <select id="eventSelect" class="select"></select>
+
+              <div class="doc-box">
+                <div class="doc-box-head">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span id="docKindBadge" class="doc-event-badge">EVENT</span>
+                    <span id="docEventName" class="doc-event-name"></span>
+                    <span id="docScopeBadge" class="tag tag-guest">GUEST</span>
+                  </div>
+                  <span id="docTarget" class="emit-sub"></span>
+                </div>
+                <p id="docDesc" class="doc-desc"></p>
+                <div id="docCallout" class="doc-callout"></div>
+                <div id="docFields"></div>
+              </div>
+
+              <div class="shortcut-hint">
+                Press <kbd>Cmd + Enter</kbd> or <kbd>Ctrl + Enter</kbd> to emit
+              </div>
+            </div>
+
+            <div>
+              <div class="emit-label-row">
+                <span class="emit-label">Payload Parameters</span>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="emit-sub">JSON (application/json)</span>
+                  <button id="btnBeautify" class="btn btn-outline btn-sm">Beautify</button>
+                </div>
+              </div>
+              <div class="editor-wrap">
+                <textarea id="payloadEditor" class="json-textarea" spellcheck="false"></textarea>
+                <div class="editor-foot">
+                  <span id="jsonStatus" class="json-valid">&#10003; Valid JSON payload</span>
+                  <span id="jsonBytes" class="bytes-info">Bytes: 2 B</span>
+                </div>
+              </div>
+              <div class="emit-actions">
+                <button id="btnEmit" class="btn btn-primary">&#9889; Emit Event</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Console Logs Card -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">&gt;_ Console Logs <span id="logCount" class="count-pill">1 entries</span></span>
+          <div class="console-tools">
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="autoScroll" type="checkbox" checked /> Auto-scroll
+            </label>
+            <button id="btnViewLastJson" class="btn btn-outline btn-sm" disabled>View JSON</button>
+            <button id="btnDownloadLastJson" class="btn btn-outline btn-sm" disabled>Download JSON</button>
+            <button id="btnCopyLogs" class="btn btn-outline btn-sm">Copy</button>
+            <button id="btnClearLogs" class="btn btn-outline btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="consoleLogs" class="console-body"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Full JSON Viewer Modal -->
+  <div id="jsonModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jsonModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span id="jsonModalTitle" class="modal-title">Response JSON</span>
+          <span id="jsonModalMeta" class="modal-meta"></span>
+        </div>
+        <div class="modal-actions">
+          <button id="btnModalCopy" class="btn btn-outline btn-sm">Copy JSON</button>
+          <button id="btnModalDownload" class="btn btn-primary btn-sm">Download .json</button>
+          <button id="btnModalClose" class="btn btn-outline btn-sm">Close</button>
+        </div>
+      </div>
+      <pre id="jsonModalPre" class="modal-pre"></pre>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const EVENTS = [
+      {
+        id: 'guest_token',
+        module: 'GUEST AUTH',
+        kind: 'HTTP POST',
+        scope: 'GUEST',
+        tagClass: 'tag-http',
+        name: 'POST /api/socket/guest-token',
+        shortLabel: 'guest-token (Create Guest Token)',
+        target: 'Header: X-App-Key',
+        description: 'Creates a signed guest token for connecting to the /public Socket.IO namespace.',
+        callout:
+          '<b>Required header:</b> <code>X-App-Key</code><br>' +
+          '<b>Response:</b> <code>token</code>, <code>token_type: "Bearer"</code>, <code>expires_in</code> (86400s), and <code>guest</code> metadata.',
+        fields: [
+          { name: 'X-App-Key (Header)', type: 'string', required: true, values: 'Server APP_KEY / configured app key', note: 'Required in request header' },
+          { name: 'device_id', type: 'string', required: true, values: 'e.g. "web-device-001"', note: 'Unique device identifier' },
+          { name: 'platform', type: 'string', required: true, values: '"ios" | "android" | "web"', note: 'Client platform' },
+          { name: 'device_name', type: 'string', required: true, values: 'e.g. "Chrome Browser"', note: 'Human-readable device name' }
+        ],
+        defaultPayload: {
+          device_id: 'web-device-001',
+          platform: 'web',
+          device_name: 'Chrome Browser'
+        }
+      },
+      {
+        id: 'ping',
+        module: 'PUBLIC SOCKET',
+        kind: 'EVENT',
+        scope: 'GUEST',
+        tagClass: 'tag-guest',
+        name: 'ping',
+        shortLabel: 'ping (Health Check)',
+        target: 'Namespace: /public (or /talent)',
+        description: 'Checks live connectivity on the connected namespace.',
+        callout: '<b>Server behavior:</b> Responds via ack callback (or <code>pong</code> event) with <code>{ ok: true, timestamp }</code>.',
+        fields: [],
+        defaultPayload: {}
+      },
+      {
+        id: 'guest_connected',
+        module: 'PUBLIC SOCKET',
+        kind: 'LISTEN',
+        scope: 'PUBLIC',
+        tagClass: 'tag-public',
+        name: 'guest:connected',
+        shortLabel: 'guest:connected (Welcome Event)',
+        target: 'Server -> Client (/public)',
+        description: 'Emitted automatically by the server immediately after a guest token is verified on /public.',
+        callout: '<b>Room joined:</b> <code>guest:&lt;device_id&gt;</code>.',
+        fields: [
+          { name: 'socket_id', type: 'string', required: false, values: 'Socket.IO connection ID', note: 'Returned in server payload' },
+          { name: 'device_id', type: 'string', required: false, values: 'Guest device ID', note: 'Returned in server payload' },
+          { name: 'platform', type: 'string', required: false, values: '"ios" | "android" | "web"', note: 'Returned in server payload' },
+          { name: 'device_name', type: 'string', required: false, values: 'Device name', note: 'Returned in server payload' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'workflow_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'workflow:list',
+        shortLabel: 'workflow:list (Private Talent Workflow Tree)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning the workflow tree up to stages (workflow -> phases -> stages, without options/groups/steps) for the talent resolved from the required <code>login_id</code> payload parameter. Returns an empty data array with count 0 when the talent has no assigned workflow.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Required param:</b> <code>login_id</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, talent_id, data, progress, counts }</code>.',
+        fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id) used to look up the talent' },
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' },
+          { name: 'record_type', type: 'string', required: false, values: '"workflow_action" | "task"', note: 'Optional filter applied to the records array' },
+          { name: 'submission_status', type: 'string', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted"', note: 'Optional filter applied to the records array' },
+          { name: 'stage_id', type: 'number', required: false, values: 'e.g. 33', note: 'Optional filter applied to the records array' }
+        ],
+        defaultPayload: {
+          login_id: 3,
+          status: 'published'
+        }
+      },
+      {
+        id: 'steps_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'steps:list',
+        shortLabel: 'steps:list (Stage Options & Steps)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning the assigned <code>options -> groups -> steps</code> (with live <code>record</code>, <code>task</code>, <code>is_locked</code>, and <code>resources</code>) for a single stage.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br>' +
+          '<b>Required params:</b> <code>login_id</code>, <code>stage_id</code>.<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>steps:list:response</code> with <code>{ success: true, talent_id, workflow_id, stage_id, options }</code>.<br>' +
+          '<b>Alias:</b> <code>steps_list</code>',
+        fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id)' },
+          { name: 'stage_id', type: 'number', required: true, values: 'e.g. 33', note: 'Required stage ID to load options/steps for' },
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' },
+          { name: 'record_type', type: 'string', required: false, values: '"workflow_action" | "task"', note: 'Optional filter applied to the records array' },
+          { name: 'submission_status', type: 'string', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted"', note: 'Optional filter applied to the records array' },
+          { name: 'stage_id', type: 'number', required: false, values: 'e.g. 33', note: 'Optional filter applied to the records array' }
+        ],
+        defaultPayload: {
+          login_id: 3,
+          stage_id: 33
+        }
+      },
+      {
+        id: 'workflow_detail',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'workflow:detail',
+        shortLabel: 'workflow:detail (Private Single Workflow Tree)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning the talent assigned workflow tree with live step/record state. Matches GET /api/talent-workflows/:talentRef: returns talent, summary (total_steps, completed_steps, total_processes, completed_processes, completion_percentage, pending_approvals, rejected_count, current_step, current_process, last_activity_at, last_activity_title, workflow_status), the workflow tree in both data and workflow, and activities (activity + audit timeline, up to 100). Each step.record includes audits (submission history) plus is_locked, can_talent_submit, is_read_only, waiting_for_admin, rejection_reason, reviewer_notes, agent_file_url, admin_files and keep_open_after_complete.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:detail:response</code> with <code>{ success: true, talent, summary, data, workflow, activities }</code>. workflow_id defaults to the talent assigned workflow.',
+        fields: [
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional override; normally omit' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_records_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:records:list',
+        shortLabel: 'talent:records:list (Talent Records + Files)',
+        target: 'Namespace: /talent',
+        description: 'Returns the connected talent records with the same shape as GET /api/talents/:talentId/records. Call once without record_type to get all records (including file records with file_name and file_url) instead of making separate records and files calls.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>talent:records:list:response</code> with <code>{ success: true, records, counts, progress, pagination }</code>.<br><b>Note:</b> record_type="journey" returns derived journey stages. limit max 200.',
+        fields: [
+          { name: 'record_type', type: 'enum', required: false, values: '"all" | "task" | "workflow_action" | "journey" | "file" | "activity"', note: 'Optional filter; omit to return all types including files' },
+          { name: 'status', type: 'string', required: false, values: 'e.g. "pending" | "completed"', note: 'Optional status filter' },
+          { name: 'priority', type: 'string', required: false, values: '"low" | "medium" | "high" | "urgent"', note: 'Optional priority filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "NDA"', note: 'Matches title, description, file_name' },
+          { name: 'page', type: 'number', required: false, values: 'e.g. 1', note: 'Default 1' },
+          { name: 'limit', type: 'number', required: false, values: 'e.g. 200', note: 'Default 50, max 200' }
+        ],
+        defaultPayload: {
+          limit: 200
+        }
+      },
+      {
+        id: 'resources_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'resources:list',
+        shortLabel: 'resources:list (Documents & Resources)',
+        target: 'Namespace: /talent',
+        description: 'Returns documents and folders from tbl_documents organized folder- and file-wise in data, with full file_url for each file_path.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>resources:list:response</code> with <code>{ success: true, count, data }</code>. Folders in <code>data</code> include nested <code>folders</code> and <code>files</code> arrays, and files include <code>file_url</code>.',
+        fields: [
+          { name: 'parent_id', type: 'number|null', required: false, values: 'e.g. 5 or null', note: 'Optional folder parent_id filter; omit to return all documents' },
+          { name: 'option_id', type: 'string|null', required: false, values: 'e.g. "12" or null', note: 'Optional workflow option_id filter' },
+          { name: 'type', type: 'enum', required: false, values: '"folder" | "file"', note: 'Optional document type filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "guide"', note: 'Optional case-insensitive name search' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'photographers_get',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'photographers:get',
+        shortLabel: 'photographers:get (Photographers & Details)',
+        target: 'Namespace: /talent',
+        description: 'Returns photographers from tbl_photographers with full profile_photo_url, resource_url, style (tbl_photographer_styles), packages (tbl_photographer_packages with photo_url), and gallery (tbl_photographer_galleries with image_url).',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>photographers:get:response</code> with <code>{ success: true, count, data }</code>.<br>' +
+          '<b>Alias:</b> <code>photographer:get</code>',
+        fields: [
+          { name: 'photographer_id', type: 'number', required: false, values: 'e.g. 1', note: 'Optional single photographer ID filter' },
+          { name: 'type', type: 'enum', required: false, values: '"represented" | "out_of_town"', note: 'Optional photographer type filter' },
+          { name: 'photographer_style_id', type: 'number', required: false, values: 'e.g. 2', note: 'Optional photographer style ID filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "john"', note: 'Optional case-insensitive search on name, email, or instagram' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_login',
+        module: 'TALENT AUTH',
+        kind: 'HTTP POST',
+        scope: 'HTTP',
+        tagClass: 'tag-http',
+        name: 'POST /api/auth/talent/login',
+        shortLabel: 'talent/login (Login & Store Device)',
+        target: 'Stores in tbl_devices',
+        description: 'Authenticates a talent against tbl_talents, issues an access_token, and upserts device info + fcm_token in tbl_devices.',
+        callout: 'Auto-populates <code>access_token</code> and switches Namespace to <code>/talent</code>.',
+        fields: [
+          { name: 'email', type: 'string (email)', required: true, values: 'e.g. "ava@example.com"', note: 'Registered talent email' },
+          { name: 'password', type: 'string', required: true, values: 'Plaintext password', note: 'Verified against bcrypt hash' },
+          { name: 'device_id', type: 'string', required: false, values: 'e.g. "ios-device-001"', note: 'Upserts existing device row if provided' },
+          { name: 'device_name', type: 'string', required: false, values: 'e.g. "iPhone 15 Pro"', note: 'Device model/name' },
+          { name: 'platform', type: 'enum', required: false, values: '"ios" | "android" | "web" | "other" (default: "web")', note: 'Client platform' },
+          { name: 'os_version', type: 'string', required: false, values: 'e.g. "18.1"', note: 'OS version' },
+          { name: 'app_version', type: 'string', required: false, values: 'e.g. "1.0.0"', note: 'Mobile app version' },
+          { name: 'fcm_token', type: 'string', required: false, values: 'Firebase Cloud Messaging token', note: 'Stored in tbl_devices.fcm_token' }
+        ],
+        defaultPayload: {
+          email: 'developer1110@yopmail.com',
+          password: 'developer@123',
+          device_id: 'ios-device-001',
+          device_name: 'iPhone 15 Pro',
+          platform: 'ios',
+          fcm_token: ''
+        }
+      },
+      {
+        id: 'talent_session_connected',
+        module: 'TALENT SOCKET',
+        kind: 'LISTEN',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'session:connected',
+        shortLabel: 'session:connected (Welcome Event)',
+        target: 'Server -> Client (/talent)',
+        description: 'Emitted automatically on /talent after talent access_token is verified in tbl_devices. Joins room talent:<id>.',
+        callout: '<b>Auth required:</b> Connect with <code>auth: { token: access_token }</code>.',
+        fields: [
+          { name: 'socket_id', type: 'string', required: false, values: 'Socket.IO connection ID', note: 'Returned in server payload' },
+          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 2', note: 'Authenticated talent ID' },
+          { name: 'talent_name', type: 'string', required: false, values: 'e.g. "Ava Sinclair"', note: 'Talent full name' },
+          { name: 'device_id', type: 'string|null', required: false, values: 'e.g. "ios-device-001"', note: 'Device ID from tbl_devices' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_profile_get',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'profile:get',
+        shortLabel: 'profile:get (Logged-in Talent Profile + Accounts)',
+        target: 'Namespace: /talent',
+        description: 'Returns the full profile of the currently connected talent plus linked accounts. Matches GET /api/talents/:id: includes workflow, current phase/stage, current_stage_agent, ref_id, workflow_ref, profile_photo_url, progress and record_counts. The accounts array has the same shape as the talent login response (active profile excluded).',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>. The profile is always resolved from the socket session (talent_id in payload is ignored).<br>' +
+          '<b>Response:</b> Ack callback (or <code>profile:get:response</code> event) with <code>{ success: true, talent, accounts, progress, record_counts }</code>.<br>' +
+          '<b>Alias:</b> <code>talent:profile:get</code>',
+        fields: [],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_edit_profile',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'edit:profile',
+        shortLabel: 'edit:profile (Partial Profile Update)',
+        target: 'Namespace: /talent',
+        description: 'Partially updates the talent profile resolved from the required <code>login_id</code> payload parameter. Only the fields provided in the payload are updated; all omitted fields remain unchanged.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Required param:</b> <code>login_id</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>edit:profile:response</code> event) with <code>{ data: { login_details, accounts } }</code>.',
+        fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id) used to resolve the talent to update' },
+          { name: 'first_name', type: 'string', required: false, values: 'e.g. "Ava"', note: 'Optional; cannot be empty if provided' },
+          { name: 'last_name', type: 'string', required: false, values: 'e.g. "Sinclair"', note: 'Optional' },
+          { name: 'email', type: 'string (email)', required: false, values: 'e.g. "ava@example.com"', note: 'Optional; must be unique' },
+          { name: 'phone_number', type: 'string|null', required: false, values: 'e.g. "(303) 555-0148"', note: 'Optional (alias: phone)' },
+          { name: 'instagram', type: 'string|null', required: false, values: 'e.g. "@avasinc"', note: 'Optional' },
+          { name: 'tiktok', type: 'string|null', required: false, values: 'e.g. "@avasinc"', note: 'Optional' },
+          { name: 'guardian_first_name', type: 'string|null', required: false, values: 'e.g. "Jane"', note: 'Optional' },
+          { name: 'guardian_last_name', type: 'string|null', required: false, values: 'e.g. "Sinclair"', note: 'Optional' },
+          { name: 'guardian_phone', type: 'string|null', required: false, values: 'e.g. "(303) 555-0199"', note: 'Optional' },
+          { name: 'profile_photo', type: 'string|null', required: false, values: 'Base64 image (data:image/...;base64,... or raw base64), URL, or null', note: 'Base64 images are saved to storage/app/public/talents/<id>/' }
+        ],
+        defaultPayload: {
+          login_id: 3,
+          phone_number: '(303) 555-0148',
+          instagram: '@avasinc'
+        }
+      },
+      {
+        id: 'talent_delete',
+        module: 'TALENT ACCOUNT',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'delete:talent',
+        shortLabel: 'delete:talent (Soft Delete Talent)',
+        target: 'Namespace: /talent',
+        description: 'Soft-deletes the currently connected talent by setting deleted_at in tbl_talents, revoking active device sessions, and disconnecting the socket. Deleted talents cannot log in.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using the talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback (or <code>delete:talent:response</code> event) with <code>{ success: true, deleted: true, talent_id, deleted_at, deleted_reason, message }</code>.',
+        fields: [
+          { name: 'deleted_reason', type: 'string', required: true, values: 'e.g. "No longer using the app"', note: 'Required reason for deleting the talent account' }
+        ],
+        defaultPayload: {
+          deleted_reason: 'No longer using the app'
+        }
+      },
+      {
+        id: 'talent_device_fcm',
+        module: 'TALENT SOCKET',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'device:update-fcm',
+        shortLabel: 'device:update-fcm (Refresh FCM Token)',
+        target: 'Namespace: /talent',
+        description: 'Updates fcm_token in tbl_devices for the active connected device session.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true }</code>.',
+        fields: [
+          { name: 'fcm_token', type: 'string', required: true, values: 'New Firebase Cloud Messaging token', note: 'Updates tbl_devices.fcm_token' }
+        ],
+        defaultPayload: {
+          fcm_token: 'updated-fcm-token-123'
+        }
+      },
+      {
+        id: 'talent_journey_get',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:journey:get',
+        shortLabel: 'talent:journey:get (Phase/Stage Journey)',
+        target: 'Namespace: /talent',
+        description: 'Returns the logged-in talent journey stages and live progress from tbl_talent_records.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true, journey: [...], progress: {...} }</code>.',
+        fields: [],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_actions_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:actions:list',
+        shortLabel: 'talent:actions:list (Workflow Actions)',
+        target: 'Namespace: /talent',
+        description: 'Lists workflow_action and task records from tbl_talent_records for the logged-in talent.',
+        callout: '<b>Response:</b> Ack callback <code>{ success: true, actions: [...] }</code>.',
+        fields: [
+          { name: 'submission_status', type: 'enum', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted" | "cancelled"', note: 'Optional status filter' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'talent_action_start',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:action:start',
+        shortLabel: 'talent:action:start (Mark In Progress)',
+        target: 'Namespace: /talent',
+        description: 'Marks an assigned workflow action as in_progress when the talent opens it.',
+        callout: '<b>Broadcast:</b> Emits <code>talent:action:updated</code> to <code>talent:&lt;id&gt;</code>.',
+        fields: [
+          { name: 'record_id', type: 'number', required: true, values: 'e.g. 1 (ID from tbl_talent_records)', note: 'Must belong to the logged-in talent' }
+        ],
+        defaultPayload: {
+          record_id: 1
+        }
+      },
+      {
+        id: 'talent_action_submit',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:action:submit',
+        shortLabel: 'talent:action:submit (Submit / Resubmit)',
+        target: 'Namespace: /talent',
+        description: 'Submits or resubmits form/confirmation data, writes tbl_talent_record_audits, and updates submission_status to pending_approval (or resubmitted).',
+        callout: 'Use REST <code>POST /api/talents/:talentId/records/:recordId/submit</code> when uploading files.',
+        fields: [
+          { name: 'record_id', type: 'number', required: true, values: 'e.g. 1 (ID from tbl_talent_records)', note: 'Must belong to logged-in talent; blocked if already approved' },
+          { name: 'submission_data', type: 'object (JSON)', required: true, values: '{ notes: "...", verification_details: "..." }', note: 'Form/quiz/confirmation response object' }
+        ],
+        defaultPayload: {
+          record_id: 1,
+          submission_data: {
+            notes: 'Completed NDA review and submitted',
+            verification_details: 'Signed in app'
+          }
+        }
+      },
+      {
+        id: 'talent_notification',
+        module: 'TALENT WORKFLOW',
+        kind: 'LISTEN',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'talent:notification',
+        shortLabel: 'talent:notification (Admin Action Update)',
+        target: 'Server -> Client (/talent) room talent:<id>',
+        description: 'Emitted whenever an admin/agent provides information, uploads documents, completes an agent step, marks attendance, or approves/rejects on behalf of the agency. Clients should refresh the workflow state via workflow:list / workflow:detail or REST.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code>. Payload includes <code>talent_id</code>, <code>type</code> (e.g. "provide_access", "resource_files", "admin_action"), <code>title</code>, <code>message</code>, <code>record_id</code>, and optionally the updated <code>record</code> and <code>journeyAdvance</code>.',
+        fields: [
+          { name: 'talent_id', type: 'number', required: false, values: 'e.g. 37', note: 'Authenticated talent ID' },
+          { name: 'type', type: 'string', required: false, values: '"provide_access" | "resource_files" | "admin_action"', note: 'Notification category' },
+          { name: 'title', type: 'string', required: false, values: 'e.g. "New information available"', note: 'Short notification title' },
+          { name: 'message', type: 'string', required: false, values: 'Human readable message', note: 'Notification body' },
+          { name: 'record_id', type: 'number', required: false, values: 'e.g. 856', note: 'tbl_talent_records id that changed' }
+        ],
+        defaultPayload: {}
+      },
+      {
+        id: 'dropbox_sign_url',
+        module: 'DROPBOX SIGN',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'dropbox:sign-url',
+        shortLabel: 'dropbox:sign-url (Get Embedded Sign URL)',
+        target: 'Namespace: /talent',
+        description: 'Generates (or reuses) a per-talent Dropbox Sign embedded signature request for a sign_document step and returns sign_url, signature_request_id, signature_id, and client_id.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Response:</b> Ack callback &amp; <code>dropbox:sign-url:response</code> with <code>{ success: true, sign_url, signature_request_id, signature_id, client_id }</code>.',
+        fields: [
+          { name: 'record_id', type: 'number', required: false, values: 'e.g. 712 (ID from tbl_talent_records)', note: 'Required if step_id is omitted' },
+          { name: 'step_id', type: 'number', required: false, values: 'e.g. 350 (ID from tbl_steps)', note: 'Required if record_id is omitted; auto-spawns record if missing' }
+        ],
+        defaultPayload: {
+          record_id: 712,
+          step_id: 350
+        }
+      },
+      {
+        id: 'talent_message_send',
+        module: 'TALENT MESSAGING',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'message:send',
+        shortLabel: 'message:send (Chat Message)',
+        target: 'Namespace: /talent',
+        description: 'Sends a real-time 1-on-1 message from the talent (stored in tbl_messages) and emits message:new.',
+        callout: 'Defaults <code>receiver_id</code> to the talent&#39;s assigned agent if omitted.',
+        fields: [
+          { name: 'text', type: 'string', required: true, values: 'Non-empty message text', note: 'Message body' },
+          { name: 'receiver_id', type: 'number', required: false, values: 'e.g. 15 (agent/admin user ID)', note: 'Defaults to talent.agent_id if omitted' },
+          { name: 'receiver_type', type: 'enum', required: false, values: '"agent" | "admin" (default: "agent")', note: 'Recipient user type' }
+        ],
+        defaultPayload: {
+          receiver_id: 15,
+          receiver_type: 'agent',
+          text: 'Hi, I just submitted my NDA!'
+        }
+      },
+      {
+        id: 'talent_message_read',
+        module: 'TALENT MESSAGING',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'message:mark-read',
+        shortLabel: 'message:mark-read (Mark Read)',
+        target: 'Namespace: /talent',
+        description: 'Marks unread messages from the agent/admin as read in tbl_messages.',
+        callout: 'Defaults <code>sender_id</code> to the talent&#39;s assigned agent if omitted.',
+        fields: [
+          { name: 'sender_id', type: 'number', required: false, values: 'e.g. 15 (agent/admin user ID)', note: 'Defaults to talent.agent_id if omitted' },
+          { name: 'sender_type', type: 'enum', required: false, values: '"agent" | "admin" (default: "agent")', note: 'Sender user type' }
+        ],
+        defaultPayload: {
+          sender_id: 15,
+          sender_type: 'agent'
+        }
+      }
+    ];
+
+    let activeEventId = EVENTS[0].id;
+    let socket = null;
+    let logEntries = 0;
+    let lastJsonEntry = null;
+    let activeModalEntry = null;
+
+    const serverUrlEl = document.getElementById('serverUrl');
+    const namespaceSelectEl = document.getElementById('namespaceSelect');
+    const guestTokenEl = document.getElementById('guestToken');
+    const eventSearchEl = document.getElementById('eventSearch');
+    const eventListEl = document.getElementById('eventList');
+    const eventSelectEl = document.getElementById('eventSelect');
+    const payloadEditorEl = document.getElementById('payloadEditor');
+    const jsonStatusEl = document.getElementById('jsonStatus');
+    const jsonBytesEl = document.getElementById('jsonBytes');
+    const consoleEl = document.getElementById('consoleLogs');
+    const logCountEl = document.getElementById('logCount');
+    const btnViewLastJsonEl = document.getElementById('btnViewLastJson');
+    const btnDownloadLastJsonEl = document.getElementById('btnDownloadLastJson');
+    const jsonModalEl = document.getElementById('jsonModal');
+    const jsonModalTitleEl = document.getElementById('jsonModalTitle');
+    const jsonModalMetaEl = document.getElementById('jsonModalMeta');
+    const jsonModalPreEl = document.getElementById('jsonModalPre');
+
+    serverUrlEl.value = window.location.origin;
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function downloadJson(data, label = 'socket-response') {
+      const pretty = JSON.stringify(data, null, 2);
+      const blob = new Blob([pretty], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const safeName = String(label).replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'socket-response';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function openJsonModal(entry) {
+      if (!entry) return;
+      activeModalEntry = entry;
+      const pretty = JSON.stringify(entry.data, null, 2);
+      const byteSize = new Blob([pretty]).size;
+      jsonModalTitleEl.textContent = entry.label || 'Response JSON';
+      jsonModalMetaEl.textContent = `${formatBytes(byteSize)} · ${pretty.split('\n').length} lines`;
+      jsonModalPreEl.textContent = pretty;
+      jsonModalEl.classList.add('open');
+    }
+
+    function closeJsonModal() {
+      jsonModalEl.classList.remove('open');
+      activeModalEntry = null;
+    }
+
+    function addLog(level, msg, rawData = undefined, label = '') {
+      const time = new Date().toTimeString().slice(0, 8);
+      const cls = level === 'ERR' ? 'log-err' : level === 'RECV' ? 'log-recv' : level === 'EMIT' ? 'log-emit' : 'log-info';
+      const line = document.createElement('div');
+      line.innerHTML = `[${time}] &middot; <span class="${cls}">${level}</span> ${escapeHtml(msg)}`;
+
+      if (rawData !== undefined) {
+        const entry = { label: label || 'socket-response', data: rawData };
+        lastJsonEntry = entry;
+        btnViewLastJsonEl.disabled = false;
+        btnDownloadLastJsonEl.disabled = false;
+
+        const actions = document.createElement('span');
+        actions.className = 'log-actions';
+
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'log-btn';
+        viewBtn.textContent = 'View';
+        viewBtn.addEventListener('click', () => openJsonModal(entry));
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'log-btn';
+        dlBtn.textContent = 'Download';
+        dlBtn.addEventListener('click', () => downloadJson(entry.data, entry.label));
+
+        actions.appendChild(viewBtn);
+        actions.appendChild(dlBtn);
+        line.appendChild(actions);
+      }
+
+      consoleEl.appendChild(line);
+      logEntries++;
+      logCountEl.textContent = `${logEntries} entries`;
+      if (document.getElementById('autoScroll').checked) {
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function setConnectedState(connected, sid) {
+      const top = document.getElementById('topStatus');
+      const conn = document.getElementById('connStatus');
+      const btn = document.getElementById('btnConnect');
+      const nsMeta = document.getElementById('nsMeta');
+      [top, conn].forEach((el) => {
+        el.classList.toggle('connected', connected);
+        el.innerHTML = `<span class="dot"></span>${connected ? 'Connected' : 'Disconnected'}`;
+      });
+      btn.textContent = connected ? 'Disconnect' : 'Connect';
+      btn.className = connected ? 'btn btn-danger' : 'btn btn-primary';
+      nsMeta.textContent = `Namespace: /public \u00B7 SID: ${sid || '--'}`;
+    }
+
+    function renderSidebar() {
+      const q = eventSearchEl.value.trim().toLowerCase();
+      const filtered = EVENTS.filter((ev) => !q || ev.name.toLowerCase().includes(q) || ev.shortLabel.toLowerCase().includes(q));
+      document.getElementById('eventCount').textContent = `${EVENTS.length} total`;
+
+      const groups = {};
+      filtered.forEach((ev) => {
+        (groups[ev.module] = groups[ev.module] || []).push(ev);
+      });
+
+      eventListEl.innerHTML = '';
+      Object.entries(groups).forEach(([mod, items]) => {
+        const lbl = document.createElement('div');
+        lbl.className = 'module-label';
+        lbl.textContent = mod;
+        eventListEl.appendChild(lbl);
+
+        items.forEach((ev) => {
+          const item = document.createElement('div');
+          item.className = 'event-item' + (ev.id === activeEventId ? ' active' : '');
+          item.innerHTML = `
+            <div>
+              <div class="event-item-name">${escapeHtml(ev.name)}</div>
+              <div class="event-item-sub">${escapeHtml(ev.shortLabel)}</div>
+            </div>
+            <span class="tag ${ev.tagClass}">${ev.scope}</span>
+          `;
+          item.addEventListener('click', () => selectEvent(ev.id));
+          eventListEl.appendChild(item);
+        });
+      });
+    }
+
+    function renderSelect() {
+      eventSelectEl.innerHTML = '';
+      const groups = {};
+      EVENTS.forEach((ev) => (groups[ev.module] = groups[ev.module] || []).push(ev));
+      Object.entries(groups).forEach(([mod, items]) => {
+        const og = document.createElement('optgroup');
+        og.label = mod;
+        items.forEach((ev) => {
+          const opt = document.createElement('option');
+          opt.value = ev.id;
+          opt.textContent = `[${ev.scope}] ${ev.shortLabel}`;
+          og.appendChild(opt);
+        });
+        eventSelectEl.appendChild(og);
+      });
+      eventSelectEl.value = activeEventId;
+    }
+
+    function selectEvent(id) {
+      activeEventId = id;
+      const ev = EVENTS.find((e) => e.id === id) || EVENTS[0];
+      document.getElementById('docKindBadge').textContent = ev.kind;
+      document.getElementById('docEventName').textContent = ev.name;
+      const sb = document.getElementById('docScopeBadge');
+      sb.textContent = ev.scope;
+      sb.className = `tag ${ev.tagClass}`;
+      document.getElementById('docTarget').textContent = ev.target;
+      document.getElementById('docDesc').textContent = ev.description;
+      document.getElementById('docCallout').innerHTML = ev.callout;
+      const fieldsEl = document.getElementById('docFields');
+      if (Array.isArray(ev.fields) && ev.fields.length > 0) {
+        const rowsHtml = ev.fields.map((f) => `
+          <tr>
+            <td><code>${escapeHtml(f.name)}</code></td>
+            <td><code>${escapeHtml(f.type)}</code></td>
+            <td><span class="${f.required ? 'req-yes' : 'req-no'}">${f.required ? 'Required' : 'Optional'}</span></td>
+            <td>${escapeHtml(f.values || '—')}${f.note ? `<div style="color:#64748b;font-size:11px;margin-top:2px;">${escapeHtml(f.note)}</div>` : ''}</td>
+          </tr>
+        `).join('');
+        fieldsEl.innerHTML = `
+          <div class="fields-wrap">
+            <div class="fields-head">Fields &amp; Allowed Values</div>
+            <table class="fields-table">
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Rule</th><th>Value / Format</th></tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      } else {
+        fieldsEl.innerHTML = `
+          <div class="fields-wrap">
+            <div class="fields-head">Fields &amp; Allowed Values</div>
+            <div style="padding:8px 10px;font-size:11.5px;color:#64748b;">No input parameters required.</div>
+          </div>
+        `;
+      }
+      payloadEditorEl.value = JSON.stringify(ev.defaultPayload, null, 2);
+      validateJson();
+      eventSelectEl.value = id;
+      renderSidebar();
+    }
+
+    function validateJson() {
+      const raw = payloadEditorEl.value;
+      jsonBytesEl.textContent = `Bytes: ${new Blob([raw]).size} B`;
+      try {
+        const parsed = JSON.parse(raw || '{}');
+        jsonStatusEl.textContent = '\u2713 Valid JSON payload';
+        jsonStatusEl.className = 'json-valid';
+        return parsed;
+      } catch (err) {
+        jsonStatusEl.textContent = `\u2717 Invalid JSON: ${err.message}`;
+        jsonStatusEl.className = 'json-invalid';
+        return null;
+      }
+    }
+
+    async function requestGuestToken(bodyOverride) {
+      const body = bodyOverride || {
+        device_id: document.getElementById('deviceId').value.trim(),
+        platform: document.getElementById('platform').value.trim(),
+        device_name: document.getElementById('deviceName').value.trim(),
+      };
+      const overrideKey = body['X-App-Key'] || body['x-app-key'];
+      const appKeyValue = overrideKey ? String(overrideKey).trim() : document.getElementById('appKey').value.trim();
+      if (overrideKey) {
+        document.getElementById('appKey').value = appKeyValue;
+      }
+      const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/socket/guest-token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-App-Key': appKeyValue,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addLog('ERR', `POST /api/socket/guest-token (${res.status}): ${JSON.stringify(data)}`);
+        return null;
+      }
+      guestTokenEl.value = data.token;
+      addLog('RECV', `POST /api/socket/guest-token -> ${JSON.stringify(data)}`, data, 'guest-token');
+      return data;
+    }
+
+    async function emitCurrent() {
+      const ev = EVENTS.find((e) => e.id === activeEventId);
+      const payload = validateJson();
+      if (payload === null) {
+        addLog('ERR', 'Fix JSON syntax before emitting.');
+        return;
+      }
+      if (ev.id === 'guest_token') {
+        addLog('EMIT', `POST /api/socket/guest-token ${JSON.stringify(payload)}`);
+        await requestGuestToken(payload);
+        return;
+      }
+      if (ev.id === 'talent_login') {
+        const endpoint = '/api/auth/talent/login';
+        const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+        addLog('EMIT', `POST ${endpoint} ${JSON.stringify(payload)}`);
+        const res = await fetch(`${base}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          addLog('ERR', `POST ${endpoint} (${res.status}): ${JSON.stringify(data)}`);
+          return;
+        }
+        const loginToken = data?.data?.login_details?.access_token
+          || data?.login_details?.access_token
+          || data?.access_token;
+        if (loginToken) {
+          guestTokenEl.value = loginToken;
+          namespaceSelectEl.value = '/talent';
+        }
+        addLog('RECV', `POST ${endpoint} -> ${JSON.stringify(data)}`, data, ev.id);
+        return;
+      }
+      if (!socket || !socket.connected) {
+        addLog('ERR', `Not connected to ${namespaceSelectEl.value}. Generate/login for a token and click Connect first.`);
+        return;
+      }
+      addLog('EMIT', `${ev.name} ${JSON.stringify(payload)}`);
+      socket.timeout(25000).emit(ev.name, payload, (err, res) => {
+        if (err) {
+          addLog('ERR', `Ack timeout for ${ev.name} (ensure backend server was restarted to load latest socket handlers)`);
+          return;
+        }
+        addLog('RECV', `${ev.name} ack -> ${JSON.stringify(res)}`, res, ev.name);
+      });
+    }
+
+    document.getElementById('btnGenToken').addEventListener('click', () => requestGuestToken());
+
+    document.getElementById('btnConnect').addEventListener('click', () => {
+      if (socket && socket.connected) {
+        socket.disconnect();
+        return;
+      }
+      if (socket) {
+        socket.removeAllListeners();
+        socket.disconnect();
+      }
+      const base = serverUrlEl.value.trim().replace(/\/+$/, '');
+      const ns = namespaceSelectEl.value || '/public';
+      const token = guestTokenEl.value.trim();
+      addLog('INFO', `Connecting to ${base}${ns} ...`);
+      socket = io(`${base}${ns}`, {
+        auth: { token },
+        transports: ['polling', 'websocket'],
+      });
+      socket.on('connect', () => {
+        setConnectedState(true, socket.id);
+        addLog('INFO', `Connected to ${ns} (SID: ${socket.id})`);
+      });
+      socket.on('session:connected', (data) => {
+        addLog('RECV', `session:connected -> ${JSON.stringify(data)}`, data, 'session-connected');
+      });
+      socket.on('guest:connected', (data) => {
+        addLog('RECV', `guest:connected -> ${JSON.stringify(data)}`, data, 'guest-connected');
+      });
+      socket.on('pong', (data) => {
+        addLog('RECV', `pong -> ${JSON.stringify(data)}`, data, 'pong');
+      });
+      socket.on('workflow:list:response', (data) => {
+        addLog('RECV', `workflow:list:response -> ${JSON.stringify(data)}`, data, 'workflow-list');
+      });
+      socket.on('workflow:detail:response', (data) => {
+        addLog('RECV', `workflow:detail:response -> ${JSON.stringify(data)}`, data, 'workflow-detail');
+      });
+      socket.on('workflow:error', (data) => {
+        addLog('ERR', `workflow:error -> ${JSON.stringify(data)}`, data, 'workflow-error');
+      });
+      [
+        'talent:action:updated',
+        'submission:created',
+        'submission:resubmitted',
+        'submission:reviewed',
+        'talent:journey:updated',
+        'talent:file:uploaded',
+        'talent:notification',
+        'dropbox:sign-url:response',
+        'steps:list:response',
+        'steps:error',
+        'profile:get:response',
+        'edit:profile:response',
+        'delete:talent:response',
+        'talent:records:list:response',
+        'resources:list:response',
+        'photographers:get:response',
+        'message:new',
+        'message:typing',
+        'message:read',
+      ].forEach((evName) => {
+        socket.on(evName, (data) => {
+          addLog('RECV', `${evName} -> ${JSON.stringify(data)}`, data, evName);
+        });
+      });
+      socket.on('connect_error', (err) => {
+        setConnectedState(false, null);
+        addLog('ERR', `connect_error -> ${err.message}`);
+      });
+      socket.on('disconnect', (reason) => {
+        setConnectedState(false, null);
+        addLog('INFO', `Disconnected (${reason})`);
+      });
+    });
+
+    document.getElementById('btnBeautify').addEventListener('click', () => {
+      const parsed = validateJson();
+      if (parsed !== null) {
+        payloadEditorEl.value = JSON.stringify(parsed, null, 2);
+        validateJson();
+      }
+    });
+
+    document.getElementById('btnEmit').addEventListener('click', emitCurrent);
+    payloadEditorEl.addEventListener('input', validateJson);
+    payloadEditorEl.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        emitCurrent();
+      }
+    });
+    eventSearchEl.addEventListener('input', renderSidebar);
+    eventSelectEl.addEventListener('change', (e) => selectEvent(e.target.value));
+    document.getElementById('btnCopyLogs').addEventListener('click', () => {
+      navigator.clipboard?.writeText(consoleEl.innerText);
+      addLog('INFO', 'Console logs copied to clipboard.');
+    });
+    document.getElementById('btnClearLogs').addEventListener('click', () => {
+      consoleEl.innerHTML = '';
+      logEntries = 0;
+      lastJsonEntry = null;
+      btnViewLastJsonEl.disabled = true;
+      btnDownloadLastJsonEl.disabled = true;
+      logCountEl.textContent = '0 entries';
+    });
+    btnViewLastJsonEl.addEventListener('click', () => openJsonModal(lastJsonEntry));
+    btnDownloadLastJsonEl.addEventListener('click', () => {
+      if (lastJsonEntry) downloadJson(lastJsonEntry.data, lastJsonEntry.label);
+    });
+    document.getElementById('btnModalClose').addEventListener('click', closeJsonModal);
+    document.getElementById('btnModalCopy').addEventListener('click', () => {
+      if (!activeModalEntry) return;
+      navigator.clipboard?.writeText(JSON.stringify(activeModalEntry.data, null, 2));
+      addLog('INFO', 'Formatted JSON copied to clipboard.');
+    });
+    document.getElementById('btnModalDownload').addEventListener('click', () => {
+      if (activeModalEntry) downloadJson(activeModalEntry.data, activeModalEntry.label);
+    });
+    jsonModalEl.addEventListener('click', (e) => {
+      if (e.target === jsonModalEl) closeJsonModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && jsonModalEl.classList.contains('open')) {
+        closeJsonModal();
+      }
+    });
+
+    renderSelect();
+    selectEvent(EVENTS[0].id);
+    addLog('INFO', 'Workbench ready (Disconnected). Generate a Guest Token and click Connect.');
+  </script>
+</body>
+</html>

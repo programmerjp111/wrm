@@ -167,6 +167,8 @@ export default function RuleFormModal({
           >
             <option value="This stage completes">This stage completes</option>
             <option value="A specific step completes">A specific step completes</option>
+            <option value="An agent mark is set">An agent mark is set</option>
+            <option value="The stage has been open X days">The stage has been open X days</option>
             <option value="This stage opens">This stage opens</option>
             <option value="Talent matches filter">Talent matches filter</option>
           </select>
@@ -188,9 +190,12 @@ export default function RuleFormModal({
               style={{ borderColor: '#e5e7eb', borderRadius: '6px', width: '130px', flexShrink: 0, color: '#1f2937' }}
             >
               <option value="Any talent">Any talent</option>
-              <option value="Gender">Gender</option>
+              <option value="Type">Type</option>
               <option value="Division">Division</option>
+              <option value="Location">Location</option>
               <option value="Age">Age</option>
+              <option value="Assigned option">Assigned option</option>
+              <option value="Gender">Gender</option>
               <option value="Status">Status</option>
             </select>
 
@@ -198,9 +203,11 @@ export default function RuleFormModal({
               className="form-select px-2.5 bg-white"
               value={form.matchOperator}
               onChange={(e) => update('matchOperator', e.target.value)}
-              style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', width: '100px', flexShrink: 0, color: '#1f2937' }}
+              style={{ borderColor: '#e5e7eb', borderRadius: '6px', fontSize: '13px', width: '125px', flexShrink: 0, color: '#1f2937' }}
             >
               <option value="equals">equals</option>
+              <option value="is one of">is one of</option>
+              <option value="is greater than">is greater than</option>
               <option value="contains">contains</option>
               <option value="is not">is not</option>
               <option value="is filled">is filled</option>
@@ -241,6 +248,21 @@ export default function RuleFormModal({
           >
             <option value="Open another stage in parallel — this one stays open">
               Open another stage in parallel — this one stays open
+            </option>
+            <option value="Open a stage other than the next one">
+              Open a stage other than the next one
+            </option>
+            <option value="Accept a second way of opening this stage">
+              Accept a second way of opening this stage
+            </option>
+            <option value="Skip this stage for this talent">
+              Skip this stage for this talent
+            </option>
+            <option value="Hold the talent here until an agent acts">
+              Hold the talent here until an agent acts
+            </option>
+            <option value="Move the talent to the next phase">
+              Move the talent to the next phase
             </option>
             <option value="Move talent to next stage">Move talent to next stage</option>
             <option value="Skip this stage">Skip this stage</option>

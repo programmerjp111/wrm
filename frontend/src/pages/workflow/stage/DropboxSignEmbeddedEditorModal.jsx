@@ -5,19 +5,31 @@ import toast from 'react-hot-toast';
 
 const CLIENT_ID = import.meta.env.VITE_DROPBOX_SIGN_CLIENT_ID || '427ca96f50aefe6baff4045d3035b0d7';
 
-export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile, onClose, onSaveTemplate }) {
+export default function DropboxSignEmbeddedEditorModal({
+  open,
+  fileName,
+  docFile,
+  existingDocId = null,
+  existingTemplateId = null,
+  onClose,
+  onSaveTemplate,
+}) {
   const [loading, setLoading] = useState(true);
   const [editUrl, setEditUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const [sdkReady, setSdkReady] = useState(false);
+  const [editorNotice, setEditorNotice] = useState('');
   const containerRef = useRef(null);
   const helloSignClientRef = useRef(null);
   const safetyTimeoutRef = useRef(null);
+  const readyTimeoutRef = useRef(null);
+  const realTemplateIdRef = useRef(existingTemplateId || null);
 
-  const [currentDocId, setCurrentDocId] = useState(null);
+  const [currentDocId, setCurrentDocId] = useState(existingDocId || null);
 
   async function persistTemplateToDb(tId, tUrl, docIdParam) {
     try {
-      await fetch('/api/dropbox-sign/save-template', {
+      const res = await fetch('/api/dropbox-sign/save-template', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -25,11 +37,23 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
           templateUrl: tUrl,
           fileName: fileName || 'NDA_Document.pdf',
           docId: docIdParam || currentDocId,
-          status: 'active',
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      return {
+        status: data?.status || data?.data?.status || 'not found',
+        docId: data?.data?.id || docIdParam || currentDocId,
+        templateId: data?.data?.template_id || tId,
+        error: data?.error || null,
+      };
     } catch (err) {
       console.warn('Failed to save template to database:', err);
+      return {
+        status: 'not found',
+        docId: docIdParam || currentDocId,
+        templateId: tId,
+        error: err?.message || 'Failed to verify template status',
+      };
     }
   }
 
@@ -81,19 +105,25 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
         e.data.event === 'createTemplate'
       ) {
         setLoading(false);
+        setSdkReady(true);
+        setEditorNotice('');
+        if (readyTimeoutRef.current) clearTimeout(readyTimeoutRef.current);
       }
 
       if (e.data.event === 'createTemplate' || e.data.event === 'templateCreated' || e.data.template_id) {
-        const tId = e.data.template_id || e.data.templateId || `tmpl_${Math.random().toString(36).substring(2, 10)}`;
+        const tId = e.data.template_id || e.data.templateId || realTemplateIdRef.current || `tmpl_${Math.random().toString(36).substring(2, 10)}`;
         const tUrl = `https://app.hellosign.com/templates/${tId}`;
-        persistTemplateToDb(tId, tUrl, currentDocId);
-        toast.success(`Dropbox Sign Template created & saved! (ID: ${tId})`);
-        onSaveTemplate({
-          templateId: tId,
-          templateUrl: tUrl,
-          fileName: fileName || 'NDA_Document.pdf',
+        persistTemplateToDb(tId, tUrl, currentDocId || existingDocId).then((saved) => {
+          toast.success(`Dropbox Sign Template saved (${saved.status})`);
+          onSaveTemplate({
+            templateId: saved.templateId,
+            templateUrl: tUrl,
+            fileName: fileName || 'NDA_Document.pdf',
+            docId: saved.docId,
+            status: saved.status,
+          });
+          onClose();
         });
-        onClose();
       }
     }
     window.addEventListener('message', handleMessage);
@@ -107,7 +137,12 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
       if (safetyTimeoutRef.current) {
         clearTimeout(safetyTimeoutRef.current);
       }
+      if (readyTimeoutRef.current) {
+        clearTimeout(readyTimeoutRef.current);
+      }
       setLoading(false);
+      setSdkReady(false);
+      setEditorNotice('');
       if (helloSignClientRef.current) {
         try {
           helloSignClientRef.current.close();
@@ -121,34 +156,76 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
   async function initDropboxEmbeddedSession() {
     setLoading(true);
     setEditUrl('');
+    setSdkReady(false);
+    setEditorNotice('');
 
     // Fast fallback timeout (1.5s) to hide loader overlay so editor is never blocked
     if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
+    if (readyTimeoutRef.current) clearTimeout(readyTimeoutRef.current);
     safetyTimeoutRef.current = setTimeout(() => {
       setLoading(false);
     }, 1500);
 
     try {
-      const formData = new FormData();
-      if (docFile) {
-        formData.append('file', docFile);
-      }
-      formData.append('title', fileName || 'Wilhelmina NDA Agreement');
+      let res;
+      if (existingTemplateId && !docFile) {
+        res = await fetch('/api/dropbox-sign/edit-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            templateId: existingTemplateId,
+            docId: existingDocId || null,
+          }),
+        });
+      } else {
+        const formData = new FormData();
+        if (docFile) {
+          formData.append('file', docFile);
+        }
+        formData.append('title', fileName || 'Wilhelmina NDA Agreement');
 
-      const res = await fetch('/api/dropbox-sign/create-embedded-draft', {
-        method: 'POST',
-        body: formData,
-      });
+        res = await fetch('/api/dropbox-sign/create-embedded-draft', {
+          method: 'POST',
+          body: formData,
+        });
+      }
 
       const data = await res.json();
       if (data.docId) {
         setCurrentDocId(data.docId);
+      } else if (existingDocId) {
+        setCurrentDocId(existingDocId);
+      }
+      if (data.templateId || data.dbDoc?.template_id) {
+        realTemplateIdRef.current = data.templateId || data.dbDoc?.template_id;
+      } else if (existingTemplateId) {
+        realTemplateIdRef.current = existingTemplateId;
+      }
+
+      if (!res.ok || !data.editUrl) {
+        const errMsg = data.error || data.message || 'Failed to generate Dropbox Sign editor URL.';
+        setEditorNotice(errMsg);
+        toast.error(errMsg);
+        setLoading(false);
+        return;
       }
 
       if (data.editUrl) {
         const targetUrl = data.editUrl;
         const activeClientId = data.clientId || CLIENT_ID;
         setEditUrl(targetUrl);
+
+        const isInsecureLan =
+          window.location.protocol === 'http:' &&
+          window.location.hostname !== 'localhost' &&
+          window.location.hostname !== '127.0.0.1';
+        readyTimeoutRef.current = setTimeout(() => {
+          setEditorNotice(
+            isInsecureLan
+              ? `Dropbox Sign embedded editor is blocked on plain HTTP (${window.location.origin}). Use localhost / HTTPS (ngrok) or click "Open in New Window ↗".`
+              : 'Dropbox Sign embedded editor did not finish initializing. Click "Open in New Window ↗" to set fields directly in Dropbox Sign.'
+          );
+        }, 4000);
 
         // Clear any previous SDK children
         if (containerRef.current) {
@@ -164,19 +241,24 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
         // Hide loader when HelloSign SDK editor is ready and rendered
         client.on('ready', () => {
           setLoading(false);
+          setSdkReady(true);
+          setEditorNotice('');
           if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
+          if (readyTimeoutRef.current) clearTimeout(readyTimeoutRef.current);
         });
 
-        client.on('createTemplate', (evtData) => {
-          const tId = evtData?.templateId || evtData?.template_id || `tmpl_${Math.random().toString(36).substring(2, 12)}`;
+        client.on('createTemplate', async (evtData) => {
+          const tId = evtData?.templateId || evtData?.template_id || realTemplateIdRef.current || `tmpl_${Math.random().toString(36).substring(2, 12)}`;
           const tUrl = `https://app.hellosign.com/templates/${tId}`;
 
-          persistTemplateToDb(tId, tUrl, data.docId);
-          toast.success(`Dropbox Sign Template created & saved! (ID: ${tId})`);
+          const saved = await persistTemplateToDb(tId, tUrl, data.docId || existingDocId);
+          toast.success(`Dropbox Sign Template saved (${saved.status})`);
           onSaveTemplate({
-            templateId: tId,
+            templateId: saved.templateId,
             templateUrl: tUrl,
             fileName: fileName || 'NDA_Document.pdf',
+            docId: saved.docId,
+            status: saved.status,
           });
           onClose();
         });
@@ -184,6 +266,7 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
         client.on('error', (errData) => {
           console.warn('HelloSign Embedded SDK notice:', errData);
           setLoading(false);
+          setEditorNotice(errData?.message || 'Dropbox Sign embedded editor reported an error. Try "Open in New Window ↗".');
         });
 
         client.on('cancel', () => setLoading(false));
@@ -238,25 +321,31 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
     }
   }
 
-  function handleManualSave() {
+  async function handleManualSave() {
+    const resolvedTemplateId = realTemplateIdRef.current || existingTemplateId;
+    if (!resolvedTemplateId) {
+      toast.error('No Dropbox Sign template ID returned yet. Please ensure Dropbox Sign initialized.');
+      return;
+    }
     setSaving(true);
-    const generatedTemplateId = `tmpl_${Math.random().toString(36).substring(2, 12)}`;
-    const templateLink = `https://app.hellosign.com/templates/${generatedTemplateId}`;
+    const templateLink = `https://app.hellosign.com/templates/${resolvedTemplateId}`;
 
-    persistTemplateToDb(generatedTemplateId, templateLink, currentDocId);
+    const saved = await persistTemplateToDb(resolvedTemplateId, templateLink, currentDocId || existingDocId);
+    onSaveTemplate({
+      templateId: saved.templateId,
+      templateUrl: templateLink,
+      fileName: fileName || 'NDA_Document.pdf',
+      docId: saved.docId,
+      status: saved.status,
+    });
 
-    setTimeout(() => {
-      onSaveTemplate({
-        templateId: generatedTemplateId,
-        templateUrl: templateLink,
-        fileName: fileName || 'NDA_Document.pdf',
-        docId: currentDocId,
-      });
-
-      toast.success(`Dropbox Sign Template Saved! (ID: ${generatedTemplateId})`);
-      setSaving(false);
-      onClose();
-    }, 400);
+    if (saved.status === 'active') {
+      toast.success(`Dropbox Sign Template Verified Active! (ID: ${saved.templateId})`);
+    } else {
+      toast.error(`Template status is "${saved.status}" in Dropbox Sign. Finish creating/saving the template inside Dropbox Sign first.`);
+    }
+    setSaving(false);
+    onClose();
   }
 
   const modalTitle = (
@@ -319,6 +408,21 @@ export default function DropboxSignEmbeddedEditorModal({ open, fileName, docFile
       footer={null}
     >
       <div className="d-flex flex-column" style={{ height: '670px', backgroundColor: '#1e1915' }}>
+        {editorNotice && !sdkReady && (
+          <div className="d-flex align-items-center justify-content-between gap-3 px-4 py-2 bg-warning bg-opacity-25 text-white border-bottom border-warning border-opacity-50 fs-7">
+            <span>{editorNotice}</span>
+            {editUrl && (
+              <a
+                href={editUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm btn-warning text-dark fw-semibold flex-shrink-0"
+              >
+                Open in New Window ↗
+              </a>
+            )}
+          </div>
+        )}
         {/* HelloSign SDK Target Container */}
         <div className="flex-grow-1 position-relative overflow-hidden w-100 h-100 bg-dark">
           {loading && (

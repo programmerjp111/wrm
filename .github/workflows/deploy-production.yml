@@ -1,0 +1,43 @@
+name: Deploy Production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.PRODUCTION_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          port: ${{ secrets.PRODUCTION_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            APP_DIR="/var/www/html/wrm"
+            mkdir -p "$APP_DIR"
+            cd "$APP_DIR"
+            if [ ! -d ".git" ]; then
+              git clone "https://github.com/${{ github.repository }}.git" .
+            fi
+            git fetch origin main --prune
+            git checkout main
+            git reset --hard origin/main
+
+            if [ -f ".env.production" ]; then
+              cp .env.production .env
+            fi
+
+            docker compose build --no-cache
+            docker compose up -d
+            docker image prune -f
+
+            echo "Production deployed"

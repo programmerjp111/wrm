@@ -4,6 +4,9 @@ import AdminLayout from '../layouts/AdminLayout';
 import SignIn from '../pages/auth/SignIn';
 import Dashboard from '../pages/dashboard/Dashboard';
 import Workflow from '../pages/workflow/Workflow';
+import WorkflowApprovals from '../pages/workflow/WorkflowApprovals';
+import TalentWorkflows from '../pages/workflow/TalentWorkflows';
+import TalentWorkflowDetail from '../pages/workflow/TalentWorkflowDetail';
 import WorkflowEditorProvider from '../pages/workflow/WorkflowEditorContext';
 import PhaseList from '../pages/workflow/phase/PhaseList';
 import StageDetail from '../pages/workflow/stage/StageDetail';
@@ -25,6 +28,11 @@ function RequireAuth({ children }) {
   return auth ? children : <Navigate to="/sign-in" replace />;
 }
 
+function RequireAdmin({ children }) {
+  const { auth } = useAuth();
+  return auth?.user?.type === 'admin' ? children : <Navigate to="/dashboard" replace />;
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
@@ -35,6 +43,9 @@ export default function AppRoutes() {
         <Route path="dashboard" element={<Dashboard />} />
         
         <Route path="workflow" element={<Workflow />} />
+        <Route path="talents-journey" element={<TalentWorkflows />} />
+        <Route path="talents-journey/:talentRef" element={<TalentWorkflowDetail />} />
+        <Route path="workflow-approvals" element={<WorkflowApprovals />} />
         <Route path="workflow/:workflowId" element={<WorkflowEditorProvider />}>
           <Route index element={<PhaseList />} />
           <Route path="stage/:stageId" element={<StageDetail />} />
@@ -43,7 +54,7 @@ export default function AppRoutes() {
         <Route path="tasks" element={<Tasks />} />
         <Route path="talent" element={<Talents />} />
         <Route path="talent/:id" element={<TalentDetail />} />
-        <Route path="agents" element={<Agents />} />
+        <Route path="agents" element={<RequireAdmin><Agents /></RequireAdmin>} />
         <Route path="photographers" element={<Photographers />} />
         <Route path="photographers/:id" element={<PhotographerDetail />} />
         <Route path="documents" element={<Documents />} />

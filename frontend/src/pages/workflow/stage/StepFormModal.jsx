@@ -435,12 +435,6 @@ export const ACTION_OPTIONS_PER_KIND = {
   ],
 };
 
-const DEFAULT_ACCESS_FIELDS = [
-  { id: 'f-1', name: 'Portal URL', type: 'url', value: 'https://portfoliopad.com' },
-  { id: 'f-2', name: 'Username', type: 'text', value: '' },
-  { id: 'f-3', name: 'Temporary Password', type: 'password', value: '' },
-];
-
 const DEFAULT_QUIZ_QUESTIONS = [
   {
     id: 'q-1',
@@ -907,7 +901,7 @@ export default function StepFormModal({
   const [confirmationButtonText, setConfirmationButtonText] = useState('I have completed this');
 
   // Provide access fields
-  const [accessFields, setAccessFields] = useState(DEFAULT_ACCESS_FIELDS);
+  const [accessFields, setAccessFields] = useState([]);
   const [assignValuesNow, setAssignValuesNow] = useState(false);
 
   // Calendly & Vimeo
@@ -1029,12 +1023,12 @@ export default function StepFormModal({
         );
 
         // Provide Access
-        if (Array.isArray(initial.accessFields) && initial.accessFields.length > 0) {
+        if (Array.isArray(initial.accessFields)) {
           setAccessFields(initial.accessFields);
-        } else if (Array.isArray(s.accessFields) && s.accessFields.length > 0) {
+        } else if (Array.isArray(s.accessFields)) {
           setAccessFields(s.accessFields);
         } else {
-          setAccessFields(DEFAULT_ACCESS_FIELDS);
+          setAccessFields([]);
         }
         setAssignValuesNow(initial.assignValuesNow ?? s.assignValuesNow ?? false);
 
@@ -1104,7 +1098,7 @@ export default function StepFormModal({
         setHtmlContent('');
         setStepDescription('');
         setConfirmationButtonText('I have completed this');
-        setAccessFields(DEFAULT_ACCESS_FIELDS);
+        setAccessFields([]);
         setAssignValuesNow(false);
         setAddLinkNow(true);
         setAllowCannotAttend(false);
@@ -1323,8 +1317,8 @@ export default function StepFormModal({
 
   function handleSaveDropboxTemplate(templateResult) {
     setDropboxTemplateInfo({
-      status: 'active',
       ...templateResult,
+      status: templateResult.status || 'not found',
     });
     setHtmlContent(templateResult.templateUrl || templateResult.templateId);
     if (templateResult.fileName) {
@@ -1393,9 +1387,17 @@ export default function StepFormModal({
 
 
   // --- Form Submission ---
+  const isSignDocReady =
+    selectedKind !== 'sign_document' ||
+    (Boolean(dropboxTemplateInfo?.templateId) && dropboxTemplateInfo?.status === 'active');
+
   async function handleSubmit() {
     if (!title.trim()) {
       setError('Step name is required.');
+      return;
+    }
+    if (!isSignDocReady) {
+      setError('Please create/verify a Dropbox Sign template (status must be Active) before saving.');
       return;
     }
     setSubmitting(true);
@@ -1407,6 +1409,7 @@ export default function StepFormModal({
         needsAgentApproval,
         templateName,
         selectedDbDocId,
+        dropboxTemplateId: dropboxTemplateInfo?.templateId || '',
         // provide_access
         accessFields,
         assignValuesNow,
@@ -1573,7 +1576,8 @@ export default function StepFormModal({
               type="button"
               className="btn btn-primary"
               onClick={handleSubmit}
-              disabled={submitting}
+              disabled={submitting || !isSignDocReady}
+              title={!isSignDocReady ? 'Create and activate a Dropbox Sign template first' : undefined}
               style={{
                 backgroundColor: '#0066fe',
                 borderColor: '#0066fe',
@@ -1581,6 +1585,8 @@ export default function StepFormModal({
                 fontWeight: 600,
                 padding: '8px 24px',
                 fontSize: '13.5px',
+                opacity: submitting || !isSignDocReady ? 0.6 : 1,
+                cursor: submitting || !isSignDocReady ? 'not-allowed' : 'pointer',
               }}
             >
               {submitting ? 'Processing…' : mode === 'edit' ? 'Save changes' : 'Add step'}
@@ -1880,27 +1886,35 @@ export default function StepFormModal({
                             </div>
                           </div>
 
-                          {dropboxTemplateInfo.status === 'draft' && (
-                            <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                          <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                            {dropboxTemplateInfo.templateId && (
                               <button
                                 type="button"
-                                className="btn btn-outline-primary px-3 py-1 d-flex align-items-center gap-1"
-                                onClick={handleCheckStatus}
-                                disabled={checkingStatus}
-                                style={{
-                                  borderColor: '#0061fe',
-                                  color: '#0061fe',
-                                  borderRadius: '6px',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                  whiteSpace: 'nowrap',
-                                  height: '34px',
-                                }}
+                                className="btn btn-sm btn-primary px-3 py-1"
+                                onClick={() => setDropboxEditorOpen(true)}
+                                style={{ backgroundColor: '#0061fe', borderColor: '#0061fe', borderRadius: '6px', fontSize: '12px', fontWeight: 600, height: '34px' }}
                               >
-                                {checkingStatus ? 'Checking...' : '🔍 Check Status'}
+                                ✍️ Edit Template
                               </button>
-                            </div>
-                          )}
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-outline-primary px-3 py-1 d-flex align-items-center gap-1"
+                              onClick={handleCheckStatus}
+                              disabled={checkingStatus}
+                              style={{
+                                borderColor: '#0061fe',
+                                color: '#0061fe',
+                                borderRadius: '6px',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap',
+                                height: '34px',
+                              }}
+                            >
+                              {checkingStatus ? 'Checking...' : '🔍 Check Status'}
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <div className="d-flex align-items-center gap-2">
@@ -2956,6 +2970,8 @@ export default function StepFormModal({
         open={dropboxEditorOpen}
         fileName={templateName || (selectedDocFile ? selectedDocFile.name : (title || 'Wilhelmina NDA Document'))}
         docFile={selectedDocFile}
+        existingDocId={dropboxTemplateInfo?.docId || selectedDbDocId || null}
+        existingTemplateId={dropboxTemplateInfo?.templateId || null}
         onClose={() => setDropboxEditorOpen(false)}
         onSaveTemplate={handleSaveDropboxTemplate}
       />

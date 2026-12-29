@@ -23,7 +23,7 @@ export default function StageCard({ stage, onOpen, editable }) {
     <div
       ref={setNodeRef}
       style={style}
-      className={`d-flex align-items-center gap-2 bg-white rounded-3 p-3 mb-3 shadow-sm ${stage.noSteps ? 'border border-warning' : 'border border-secondary border-opacity-25'}`}
+      className={`d-flex align-items-center gap-2 w-100 min-w-0 overflow-hidden bg-white rounded-3 p-3 mb-3 shadow-sm ${stage.noSteps ? 'border border-warning' : 'border border-secondary border-opacity-25'}`}
       onClick={() => onOpen(stage)}
       role="button"
       data-testid={`stage-card-${stage.id}`}
@@ -41,14 +41,14 @@ export default function StageCard({ stage, onOpen, editable }) {
           <Icon name="dots-square" className="fs-5" />
         </span>
       )}
-      <div className="flex-grow-1 min-w-0">
-        <div className="d-flex align-items-center gap-2">
-          <div className="fw-bold text-dark fs-7 text-truncate">{stage.name}</div>
+      <div className="flex-grow-1 min-w-0 overflow-hidden">
+        <div className="d-flex align-items-center gap-2 min-w-0">
+          <div className="fw-bold text-dark fs-7 text-truncate flex-grow-1 min-w-0" title={stage.name}>{stage.name}</div>
           {stage.options?.length > 1 && (
             <span className="badge badge-light-info fs-9 flex-shrink-0">{stage.options.length} Options</span>
           )}
         </div>
-        <div className={`fs-8 mt-1 ${stage.noSteps ? 'text-warning fw-semibold' : 'text-muted'}`}>{meta}</div>
+        <div className={`fs-8 mt-1 text-truncate ${stage.noSteps ? 'text-warning fw-semibold' : 'text-muted'}`} title={meta}>{meta}</div>
       </div>
     </div>
   );

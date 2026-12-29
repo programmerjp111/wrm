@@ -78,7 +78,7 @@ export default function Photographers() {
                         className="fw-bold text-dark"
                         role="button"
                         style={{ cursor: 'pointer' }}
-                        onClick={() => navigate(`/photographers/${p.id}`)}
+                        onClick={() => navigate(`/photographers/${p.ref_id || p.id}`)}
                       >
                         {p.first_name} {p.last_name}
                       </div>

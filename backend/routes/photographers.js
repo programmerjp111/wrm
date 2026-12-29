@@ -35,10 +35,15 @@ Photographer.belongsTo(PhotographerStyle, { as: 'style', foreignKey: 'photograph
 
 const include = [{ model: PhotographerStyle, as: 'style', attributes: ['id', 'name'] }];
 
+const { encodePhotographerRef, resolvePhotographerId, resolveParamId } = require('../utils/idCrypto');
+
+router.param('id', resolveParamId('id', resolvePhotographerId, 'photographer reference'));
+
 function withUrls(req, r) {
   const base = `${req.protocol}://${req.get('host')}/storage`;
   return {
     ...r.toJSON(),
+    ref_id: encodePhotographerRef(r.id),
     profile_photo_url: r.profile_photo ? `${base}/${r.profile_photo}` : null,
     resource_url: r.resource ? `${base}/${r.resource}` : null,
   };

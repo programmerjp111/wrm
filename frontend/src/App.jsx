@@ -3,15 +3,18 @@ import { Toaster } from 'react-hot-toast';
 import AppRoutes from './routes/AppRoutes';
 import HealthProvider from './components/common/HealthProvider';
 import { AuthProvider } from './context/AuthContext';
+import { SocketProvider } from './context/SocketContext';
 
 function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <HealthProvider>
-          <AppRoutes />
-          <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
-        </HealthProvider>
+        <SocketProvider>
+          <HealthProvider>
+            <AppRoutes />
+            <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
+          </HealthProvider>
+        </SocketProvider>
       </AuthProvider>
     </BrowserRouter>
   );

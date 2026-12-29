@@ -22,7 +22,7 @@ export const talentDetail = {
   ],
   measurements: [
     ['Height', "5'10\""], ['Bust', '32"'], ['Waist', '24"'], ['Hips', '35"'],
-    ['Shoe', 'US 9'], ['Dress', 'US 2'], ['Hair', 'Dark brown'], ['Eyes', 'Green'],
+    ['Hair', 'Dark brown'], ['Eyes', 'Green'],
   ],
   agency: {
     type: 'Model', division: 'New Faces', location: 'In town', assignedAgent: 'Holly Hyatt',

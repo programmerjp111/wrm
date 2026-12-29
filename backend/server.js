@@ -1,15 +1,16 @@
 require('dotenv').config();
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const sequelize = require('./config/database');
 const path = require('path');
-
-const corsOrigins = process.env.FRONTEND_URL
-  ? [process.env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173']
-  : true;
+const { initSockets } = require('./sockets');
 
 const app = express();
-app.use(cors({ origin: corsOrigins, credentials: true }));
+app.use(cors({
+  origin: true,
+  credentials: true,
+}));
 app.use(express.json());
 
 // serve uploaded files
@@ -33,35 +34,32 @@ app.use('/api/profile', require('./routes/profile'));
 app.use('/api/dropbox-sign', require('./routes/dropboxSign'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/messages', require('./routes/messages'));
+app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/admin-tasks', require('./routes/adminTasks'));
+app.use('/api/talents', require('./routes/talents'));
+app.use('/api/talents/:talentId/records', require('./routes/talentRecords'));
+app.use('/api/talent-workflows', require('./routes/talentWorkflows'));
+app.use('/api/workflow-approvals', require('./routes/workflowApprovals'));
+app.use('/api/socket', require('./routes/socket'));
+app.get('/socket-docs', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'socket-docs.html'));
+});
 
 const PORT = process.env.PORT || 5000;
 
 // Bind to 0.0.0.0 immediately so Render port detection and health checks succeed
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running on port ${PORT}`);
-});
+const server = http.createServer(app);
+initSockets(server);
 
-const PORT = process.env.PORT || 5000;
-const HOST = process.env.HOST || '0.0.0.0';
+server.listen(PORT, '0.0.0.0', () => {
+  const host = process.env.HOST && process.env.HOST !== '0.0.0.0' ? process.env.HOST : 'localhost';
+  console.log(`Server running on port ${PORT}`);
+  console.log(`Socket Docs: http://${host}:${PORT}/socket-docs (also /api/socket/docs)`);
+});
 
 sequelize.authenticate()
   .then(() => {
     console.log('DB connected');
-    const server = app.listen(PORT, HOST, () => console.log(`Server running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
-
-    server.on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.warn(`Port ${PORT} is already in use. Freeing port ${PORT} and restarting...`);
-        const { exec } = require('child_process');
-        exec(`fuser -k ${PORT}/tcp || kill -9 $(lsof -t -i:${PORT})`, (execErr) => {
-          setTimeout(() => {
-            server.listen(PORT, HOST, () => console.log(`Server running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
-          }, 500);
-        });
-      } else {
-        console.error('Server error:', err);
-      }
-    });
   })
   .catch((err) => {
     console.error('DB connection failed:', err.message || err);

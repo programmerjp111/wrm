@@ -8,6 +8,7 @@ import {
 import { SortableContext, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import Badge from '../../../components/common/Badge';
 import Icon from '../../../components/common/Icon';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import { useWorkflowEditor } from '../WorkflowEditorContext';
 import PhaseColumn from './PhaseColumn';
 import AddPhaseColumn from './AddPhaseColumn';
@@ -39,7 +40,9 @@ function restrictHorizontalForPhase({ transform, active }) {
 export default function PhaseList() {
   const { workflowId } = useParams();
   const navigate = useNavigate();
-  const { workflow, phases, setPhases, editable, workflowId: wfId, loadPhases } = useWorkflowEditor();
+  const { workflow, setWorkflow, phases, setPhases, editable, workflowId: wfId, loadPhases } = useWorkflowEditor();
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const [activeDragItem, setActiveDragItem] = useState(null);
   // Keep a ref to latest phases so handleDragEnd never reads stale closure
@@ -259,6 +262,46 @@ export default function PhaseList() {
     loadPhases();
   }
 
+  async function parseJsonSafe(res) {
+    const text = await res.text();
+    try {
+      return text ? JSON.parse(text) : {};
+    } catch {
+      return { message: `Server returned non-JSON response (HTTP ${res.status}). Restart backend if routes were updated.` };
+    }
+  }
+
+  async function handlePublishWorkflow() {
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/workflows/${wfId}/publish`, { method: 'POST' });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) throw new Error(data.message || 'Failed to publish workflow');
+      setWorkflow(data);
+      setPublishConfirmOpen(false);
+      toasts.success('Workflow published.');
+    } catch (err) {
+      toasts.error(err.message || 'Failed to publish workflow.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleDuplicateWorkflow() {
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/workflows/${wfId}/duplicate`, { method: 'POST' });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) throw new Error(data.message || 'Failed to duplicate workflow');
+      toasts.success('Workflow duplicated as draft.');
+      navigate(`/workflow/${data.ref_id || data.id}`);
+    } catch (err) {
+      toasts.error(err.message || 'Failed to duplicate workflow.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   const stageModalPhase = phases.find((p) => String(p.id) === String(stageModalPhaseId));
 
   return (
@@ -287,11 +330,17 @@ export default function PhaseList() {
         <div className="ms-auto d-flex align-items-center gap-2">
           {editable ? (
             <>
-              <button type="button" className="btn btn-light">Duplicate</button>
-              <button type="button" className="btn btn-primary">Publish Workflow</button>
+              <button type="button" className="btn btn-light" disabled={actionBusy} onClick={handleDuplicateWorkflow}>
+                Duplicate
+              </button>
+              <button type="button" className="btn btn-primary" disabled={actionBusy} onClick={() => setPublishConfirmOpen(true)}>
+                Publish Workflow
+              </button>
             </>
           ) : (
-            <button type="button" className="btn btn-primary">Duplicate to Edit</button>
+            <button type="button" className="btn btn-primary" disabled={actionBusy} onClick={handleDuplicateWorkflow}>
+              Duplicate to Edit
+            </button>
           )}
         </div>
       </div>
@@ -350,6 +399,16 @@ export default function PhaseList() {
         phaseName={stageModalPhase?.name}
         onClose={() => setStageModalPhaseId(null)}
         onSubmit={handleCreateStage}
+      />
+
+      <ConfirmDialog
+        open={publishConfirmOpen}
+        title="Publish Workflow?"
+        message={`Publish "${workflow.name}"? Once published, it will be locked and cannot be edited.`}
+        confirmText="Yes, Publish"
+        variant="primary"
+        onConfirm={handlePublishWorkflow}
+        onCancel={() => setPublishConfirmOpen(false)}
       />
     </div>
   );

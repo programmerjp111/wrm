@@ -1,26 +1,35 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const port = parseInt(env.VITE_PORT || env.PORT || '3000', 10);
-  const serverUrl = env.VITE_SERVER_URL || 'http://localhost:5000';
+  const port = Number(env.PORT || env.VITE_PORT) || 5173;
+  const backendPort = env.VITE_BACKEND_PORT || 5000;
 
   return {
     plugins: [react()],
     server: {
-      host: env.VITE_HOST || '0.0.0.0',
-      port: port,
+      host: '0.0.0.0',
+      port,
+      allowedHosts: true,
       proxy: {
-        '/api': {
-          target: serverUrl,
+        '/api': `http://localhost:${backendPort}`,
+        '/storage': `http://localhost:${backendPort}`,
+        '/socket.io': {
+          target: `http://localhost:${backendPort}`,
+          ws: true,
           changeOrigin: true,
-        },
-        '/storage': {
-          target: serverUrl,
-          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err) => {
+              if (err?.code === 'EPIPE' || err?.code === 'ECONNRESET') return;
+              console.error('socket.io proxy error:', err.message);
+            });
+          },
         },
       },
     },
   };
-});
+});																																																																							

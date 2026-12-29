@@ -47,7 +47,8 @@ function formatStepsToGroups(stepsList = []) {
 }
 
 function normalizeStage(s) {
-  const rawOptions = Array.isArray(s.options) && s.options.length > 0 ? s.options : [{ id: s.id, name: 'Default', steps: s.steps || [] }];
+  const hasOptions = Array.isArray(s.options) && s.options.length > 0;
+  const rawOptions = hasOptions ? s.options : [{ id: s.id, name: 'Default', steps: s.steps || [] }];
   return {
     ...s,
     type: s.type ?? 'info',
@@ -55,8 +56,11 @@ function normalizeStage(s) {
     days: s.duration ?? s.days ?? null,
     rules: s.rules ?? [],
     options: rawOptions.map((o) => {
-      const allSteps = [...(s.steps || []), ...(o.steps || [])];
-      const optionSteps = allSteps.filter((st) => {
+      const candidateSteps = hasOptions ? [...(s.steps || []), ...(o.steps || [])] : (o.steps || []);
+      const seenIds = new Set();
+      const optionSteps = candidateSteps.filter((st) => {
+        if (seenIds.has(st.id)) return false;
+        seenIds.add(st.id);
         if (st.option_id) return Number(st.option_id) === Number(o.id);
         return Number(st.stage_id) === Number(o.id) || Number(st.stage_id) === Number(s.id);
       });
@@ -112,7 +116,7 @@ export default function WorkflowEditorProvider() {
   const editable = !!workflow && workflow.status !== 'published';
 
   const value = useMemo(
-    () => ({ workflow, phases, setPhases, editable, workflowId, loadPhases, phasesLoading }),
+    () => ({ workflow, setWorkflow, phases, setPhases, editable, workflowId, loadPhases, phasesLoading }),
     [workflow, phases, editable, workflowId, phasesLoading]
   );
 
