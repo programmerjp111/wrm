@@ -453,12 +453,12 @@ export default function TalentDetail() {
             >
               View Talent Journey
             </button>
-            <button type="button" className="btn btn-sm btn-light" onClick={() => setRecordModal({ mode: 'add', recordType: 'task' })} disabled={!dbTalent}>
+            {/* <button type="button" className="btn btn-sm btn-light" onClick={() => setRecordModal({ mode: 'add', recordType: 'task' })} disabled={!dbTalent}>
               + New task
             </button>
             <button type="button" className="btn btn-sm btn-light" onClick={() => setRecordModal({ mode: 'add', recordType: 'file' })} disabled={!dbTalent}>
               + Upload file
-            </button>
+            </button> */}
           </div>
         </div>
       </div>
@@ -768,13 +768,6 @@ export default function TalentDetail() {
                 const accessFields = Array.isArray(w.submission_data?.accessFields) ? w.submission_data.accessFields : [];
                 const hasAccessValues = accessFields.some((f) => String(f?.value || '').trim() !== '');
                 const adminAttachments = Array.isArray(w.metadata?.attachments) ? w.metadata.attachments : [];
-                const stageHasAgentApproval = workflowActions.some(
-                  (other) =>
-                    other.id !== w.id &&
-                    (other.step_type || other.step?.type || other.metadata?.step_type) === 'agent_approval' &&
-                    other.stage_id &&
-                    other.stage_id === w.stage_id
-                );
                 const stepMetaOf = (rec) => ({
                   type: rec.step_type || rec.step?.type || rec.metadata?.step_type || null,
                   optionId: rec.step?.option_id ?? rec.metadata?.option_id ?? null,
@@ -816,11 +809,11 @@ export default function TalentDetail() {
                 const isAgentCompleted = isAgentApproval && (w.approval_status === 'approved' || w.status === 'completed');
                 const isAgentReady = isAgentApproval && !isAgentCompleted && siblingSubmission && ['submitted', 'pending_approval', 'resubmitted'].includes(siblingSubmission.submission_status);
                 const needsAgentReview = isAgentApproval
-                  ? (isOpen && (isAgentReady || !stageHasAgentApproval))
+                  ? (isOpen && Boolean(isAgentReady))
                   : (!isAgentOwned && !delegatedToApprovalStep && !isNoApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(w.submission_status));
                 const needsAdminInfo = isProvideAccess && isOpen && !stepSettings.assignValuesNow && !hasAccessValues && !w.metadata?.access_provided_at;
                 const needsAdminUpload = isViewResources && stepActor !== 'agent' && isOpen && stepSettings.uploadFilesNow !== true && adminAttachments.length === 0 && !w.metadata?.admin_uploaded_at;
-                const needsAgentStepAction = isAgentOwned && isOpen && !needsAgentReview && !isAgentReady;
+                const needsAgentStepAction = isAgentOwned && !isAgentApproval && isOpen && !needsAgentReview;
                 const canViewOnly = !isAgentOwned && isNoApproval && ['submitted', 'approved'].includes(w.submission_status);
                 const stageNameLower = String(w.stage?.name || w.metadata?.stage_name || '').toLowerCase();
                 const isShootAction = /testing|images pending|shoot/.test(stageNameLower) || /shoot|photographer/.test(String(w.title || '').toLowerCase());
@@ -845,10 +838,10 @@ export default function TalentDetail() {
                             <Badge tone="success">Completed</Badge>
                           ) : isAgentApproval && isAgentReady ? (
                             <Badge tone="warning">Ready to Approve</Badge>
-                          ) : isAgentOwned ? (
-                            <Badge tone="warning">Action Required</Badge>
-                          ) : (
+                          ) : isAgentApproval ? (
                             <Badge tone="secondary">Waiting for Talent Submission</Badge>
+                          ) : (
+                            <Badge tone="warning">Action Required</Badge>
                           )}
                         </div>
                       )}
@@ -952,7 +945,7 @@ export default function TalentDetail() {
                           >
                             View
                           </button>
-                        ) : !needsAdminInfo && !needsAdminUpload && !needsAgentStepAction && !isProvideAccess && !isShootAction && !isAgentOwned ? (
+                        ) : !needsAdminInfo && !needsAdminUpload && !needsAgentStepAction && !isProvideAccess && !isShootAction && (!isAgentOwned || isAgentApproval) ? (
                           <span className="text-muted fs-8">{isAgentCompleted ? 'Completed' : '—'}</span>
                         ) : null}
                       </div>

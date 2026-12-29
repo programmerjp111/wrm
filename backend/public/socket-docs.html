@@ -524,8 +524,8 @@
         name: 'workflow:list',
         shortLabel: 'workflow:list (Private Talent Workflow Tree)',
         target: 'Namespace: /talent',
-        description: 'Private talent-authenticated event returning the hierarchical workflow tree (workflow -> phases -> stages -> options/groups/steps) for the talent resolved from the required <code>login_id</code> payload parameter, plus a flat <code>records</code> array scoped to that talent only. Every status lives here — per-step lock (is_locked), waiting_for_talent_submission, can_talent_submit, can_admin_act and a normalized workflow_state (locked | assigned | in_progress | pending_approval | completed | rejected | changes_requested | waiting_for_admin | waiting_for_talent) — so the app can drive the application side from this one socket call. Returns an empty data array with count 0 when the talent has no assigned workflow.',
-        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Required param:</b> <code>login_id</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, talent_id, data, records, progress, counts }</code>.',
+        description: 'Private talent-authenticated event returning the workflow tree up to stages (workflow -> phases -> stages, without options/groups/steps) for the talent resolved from the required <code>login_id</code> payload parameter. Returns an empty data array with count 0 when the talent has no assigned workflow.',
+        callout: '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br><b>Required param:</b> <code>login_id</code>.<br><b>Response:</b> Ack callback &amp; <code>workflow:list:response</code> with <code>{ success: true, count, talent_id, data, progress, counts }</code>.',
         fields: [
           { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id) used to look up the talent' },
           { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
@@ -537,6 +537,32 @@
         defaultPayload: {
           login_id: 3,
           status: 'published'
+        }
+      },
+      {
+        id: 'steps_list',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'steps:list',
+        shortLabel: 'steps:list (Stage Options & Steps)',
+        target: 'Namespace: /talent',
+        description: 'Private talent-authenticated event returning the assigned <code>options -> groups -> steps</code> (with live <code>record</code>, <code>task</code>, <code>is_locked</code>, and <code>resources</code>) for a single stage.',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br>' +
+          '<b>Required params:</b> <code>login_id</code>, <code>stage_id</code>.<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>steps:list:response</code> with <code>{ success: true, talent_id, workflow_id, stage_id, options }</code>.<br>' +
+          '<b>Alias:</b> <code>steps_list</code>',
+        fields: [
+          { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id)' },
+          { name: 'stage_id', type: 'number', required: true, values: 'e.g. 33', note: 'Required stage ID to load options/steps for' },
+          { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' }
+        ],
+        defaultPayload: {
+          login_id: 3,
+          stage_id: 33
         }
       },
       {
@@ -1251,6 +1277,8 @@
         'talent:file:uploaded',
         'talent:notification',
         'dropbox:sign-url:response',
+        'steps:list:response',
+        'steps:error',
         'profile:get:response',
         'edit:profile:response',
         'delete:talent:response',

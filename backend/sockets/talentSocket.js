@@ -463,12 +463,18 @@ async function buildTalentRecordsResponse(talentRow, baseUrl, filters = {}) {
 
 function formatRecordForBase(baseUrl, row) {
   const json = typeof row.toJSON === 'function' ? row.toJSON() : row;
+  const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
   let fileUrl = json.metadata?.url || null;
   if (json.file_path) {
-    if (/^https?:\/\//i.test(json.file_path)) {
-      fileUrl = json.file_path;
+    const fp = String(json.file_path).trim();
+    if (/^https?:\/\//i.test(fp)) {
+      fileUrl = fp;
+    } else if (/^\/?storage\//i.test(fp)) {
+      fileUrl = `${cleanBase}/${fp.replace(/^\/+/, '')}`;
+    } else if (/^app\/public\//i.test(fp)) {
+      fileUrl = `${cleanBase}/storage/${fp}`;
     } else {
-      fileUrl = `${baseUrl}/storage/app/public/talents/${json.talent_id}/${json.file_path}`;
+      fileUrl = `${cleanBase}/storage/app/public/talents/${json.talent_id}/${fp.replace(/^\/+/, '')}`;
     }
   }
   return { ...json, file_url: fileUrl };
@@ -658,7 +664,71 @@ function registerTalentSocket(io) {
     socket.on('profile:get', handleProfileGet);
     socket.on('talent:profile:get', handleProfileGet);
 
-    // Partial update of the connected talent's profile (only requested params are updated).
+    async function resolveTalentByLoginId(requestedLoginId, transaction = null) {
+      let row = await Talent.findOne({
+        where: { login_id: requestedLoginId, deleted_at: null },
+        order: [['id', 'ASC']],
+        transaction,
+      });
+      if (!row) {
+        row = await Talent.findOne({
+          where: { optional_id: requestedLoginId, deleted_at: null },
+          order: [['id', 'ASC']],
+          transaction,
+        });
+      }
+      return row;
+    }
+
+    async function resolveActionTalent(params = {}, transaction = null) {
+      const hasLoginId = params?.login_id !== undefined
+        && params?.login_id !== null
+        && String(params.login_id).trim() !== '';
+
+      if (!hasLoginId) {
+        if (!talent.id) {
+          return { error: 'login_id is required.' };
+        }
+        return {
+          targetTalent: {
+            id: talent.id,
+            name: talent.name,
+            agent_id: talent.agent_id || null,
+          },
+          talentRow: null,
+        };
+      }
+
+      const requestedLoginId = Number(params.login_id);
+      if (!Number.isInteger(requestedLoginId) || requestedLoginId <= 0) {
+        return { error: 'Invalid login_id.' };
+      }
+
+      const talentRow = await resolveTalentByLoginId(requestedLoginId, transaction);
+      if (!talentRow) {
+        return { error: 'Talent not found.' };
+      }
+
+      const isAuthorized =
+        !talent.login_id
+        || Number(talentRow.id) === Number(talent.id)
+        || Number(talentRow.login_id) === Number(talent.login_id)
+        || Number(talentRow.optional_id) === Number(talent.login_id);
+      if (!isAuthorized) {
+        return { error: 'Unauthorized: You do not have access to this profile.' };
+      }
+
+      return {
+        targetTalent: {
+          id: talentRow.id,
+          name: [talentRow.first_name, talentRow.last_name].filter(Boolean).join(' ').trim() || talent.name,
+          agent_id: talentRow.agent_id || talent.agent_id || null,
+        },
+        talentRow,
+      };
+    }
+
+    // Partial update of the talent's profile resolved by login_id.
     socket.on('edit:profile', async (params = {}, ack) => {
       const cb = typeof params === 'function' ? params : ack;
       const body = typeof params === 'object' && params !== null && !Array.isArray(params) ? params : {};
@@ -679,16 +749,7 @@ function registerTalentSocket(io) {
           return sendErr('Invalid login_id.');
         }
 
-        let talentRow = await Talent.findOne({
-          where: { login_id: requestedLoginId, deleted_at: null },
-          order: [['id', 'ASC']],
-        });
-        if (!talentRow) {
-          talentRow = await Talent.findOne({
-            where: { optional_id: requestedLoginId, deleted_at: null },
-            order: [['id', 'ASC']],
-          });
-        }
+        const talentRow = await resolveTalentByLoginId(requestedLoginId);
         if (!talentRow) return sendErr('Talent not found.');
 
         const updates = {};
@@ -767,12 +828,6 @@ function registerTalentSocket(io) {
       }
     });
 
-    socket.on('ping', (ack) => {
-      const payload = { ok: true, timestamp: Date.now(), talent_id: talent.id };
-      if (typeof ack === 'function') ack(payload);
-      else socket.emit('pong', payload);
-    });
-
     // Private workflow:list (authenticated via talent access_token)
     socket.on('workflow:list', async (params = {}, ack) => {
       const cb = typeof params === 'function' ? params : ack;
@@ -797,16 +852,7 @@ function registerTalentSocket(io) {
           return;
         }
 
-        let talentRow = await Talent.findOne({
-          where: { login_id: requestedLoginId, deleted_at: null },
-          order: [['id', 'ASC']],
-        });
-        if (!talentRow) {
-          talentRow = await Talent.findOne({
-            where: { optional_id: requestedLoginId, deleted_at: null },
-            order: [['id', 'ASC']],
-          });
-        }
+        const talentRow = await resolveTalentByLoginId(requestedLoginId);
 
         if (!talentRow) {
           const errRes = { success: false, message: 'Talent not found' };
@@ -820,7 +866,7 @@ function registerTalentSocket(io) {
         const wfId = filters.workflow_id ?? talentRow.workflow_id ?? null;
         if (!wfId) {
           // Do not fall through to "all workflows" when the talent has no assigned workflow.
-          const response = { success: true, count: 0, data: [], records: [], progress: null };
+          const response = { success: true, count: 0, data: [], progress: null };
           if (typeof cb === 'function') cb(response);
           else socket.emit('workflow:list:response', response);
           return;
@@ -838,30 +884,20 @@ function registerTalentSocket(io) {
           summarizeTalentRecords(talentRow),
         ]);
 
-        // Flat records array scoped to the requested talent only — every status
-        // (including locked and agent waits) lives here so the app can process
-        // the application side from a single socket call.
-        let records = await buildFlatTalentRecords({
-          talentRow,
-          workflowTree: data,
-          baseUrl,
-        });
-        if (filters.record_type && filters.record_type !== 'all') {
-          records = records.filter((r) => r.record_type === filters.record_type);
-        }
-        if (filters.submission_status && filters.submission_status !== 'all') {
-          records = records.filter((r) => r.submission_status === filters.submission_status);
-        }
-        if (filters.stage_id) {
-          records = records.filter((r) => Number(r.stage_id) === Number(filters.stage_id));
-        }
+        // Return workflow -> phases -> stages only (omit options/groups/steps and step-level records).
+        const stagesOnlyData = data.map((wf) => ({
+          ...wf,
+          phases: (wf.phases || []).map((phase) => ({
+            ...phase,
+            stages: (phase.stages || []).map(({ options, ...stage }) => stage),
+          })),
+        }));
 
         const response = {
           success: true,
-          count: data.length,
+          count: stagesOnlyData.length,
           talent_id: targetTalentId,
-          data,
-          records,
+          data: stagesOnlyData,
           progress: summary?.progress || null,
           counts: summary?.counts || null,
         };
@@ -873,6 +909,150 @@ function registerTalentSocket(io) {
         else socket.emit('workflow:error', errRes);
       }
     });
+
+    // Private steps:list / steps_list (returns options -> groups -> steps for a single stage)
+    async function handleStepsList(params = {}, ack) {
+      const cb = typeof params === 'function' ? params : ack;
+      const filters = typeof params === 'object' && params !== null ? params : {};
+      const sendErr = (message) => {
+        const errRes = { success: false, message };
+        if (typeof cb === 'function') cb(errRes);
+        else socket.emit('steps:error', errRes);
+      };
+
+      try {
+        const hasLoginId = filters.login_id !== undefined
+          && filters.login_id !== null
+          && String(filters.login_id).trim() !== '';
+        if (!hasLoginId) return sendErr('login_id is required');
+
+        const requestedLoginId = Number(filters.login_id);
+        if (!Number.isInteger(requestedLoginId) || requestedLoginId <= 0) {
+          return sendErr('Invalid login_id');
+        }
+
+        const hasStageId = filters.stage_id !== undefined
+          && filters.stage_id !== null
+          && String(filters.stage_id).trim() !== '';
+        if (!hasStageId) return sendErr('stage_id is required');
+
+        const requestedStageId = Number(filters.stage_id);
+        if (!Number.isInteger(requestedStageId) || requestedStageId <= 0) {
+          return sendErr('Invalid stage_id');
+        }
+
+        const talentRow = await resolveTalentByLoginId(requestedLoginId);
+        if (!talentRow) return sendErr('Talent not found');
+
+        const wfId = filters.workflow_id ?? talentRow.workflow_id ?? null;
+        if (!wfId) {
+          return sendErr('No workflow assigned to this talent');
+        }
+
+        const targetTalentName = [talentRow.first_name, talentRow.last_name].filter(Boolean).join(' ').trim() || null;
+        const baseUrl = getBaseUrlFromSocket(socket);
+        const tree = await buildWorkflowListTree({
+          workflow_id: wfId,
+          status: filters.status || 'published',
+          baseUrl,
+          talent_id: talentRow.id,
+          talent_name: targetTalentName,
+          syncTasks: false,
+        });
+
+        let matchedStage = null;
+        for (const wf of tree) {
+          for (const phase of wf.phases || []) {
+            const found = (phase.stages || []).find((st) => Number(st.id) === requestedStageId);
+            if (found) {
+              matchedStage = found;
+              break;
+            }
+          }
+          if (matchedStage) break;
+        }
+
+        if (!matchedStage) {
+          return sendErr('Stage not found');
+        }
+
+        const options = (matchedStage.options || []).map((opt) => ({
+          ...opt,
+          groups: (opt.groups || []).map((grp) => ({
+            ...grp,
+            steps: (grp.steps || []).map((st) => {
+              const {
+                settings,
+                template,
+                rejectionConfig,
+                task,
+                outcomes,
+                conditions,
+                ...restStep
+              } = st || {};
+
+              // Temporarily blocked from steps:list response (uncomment to re-enable):
+              // if (settings && typeof settings === 'object') {
+              //   const { dropboxDoc, template: _t, rejectionConfig: _rc, ...restSettings } = settings;
+              //   restStep.settings = restSettings;
+              // }
+              // if (template !== undefined) restStep.template = template;
+              // if (rejectionConfig !== undefined) restStep.rejectionConfig = rejectionConfig;
+              // if (task !== undefined) restStep.task = task;
+              // if (outcomes !== undefined) restStep.outcomes = outcomes;
+              // if (conditions !== undefined) restStep.conditions = conditions;
+
+              if (restStep.record && typeof restStep.record === 'object') {
+                const {
+                  can_admin_act,
+                  is_mandatory,
+                  due_date,
+                  reviewed_at,
+                  completed_at,
+                  agent_file_id,
+                  agent_document_category,
+                  admin_files,
+                  admin_action_completed_at,
+                  admin_action_completed_by_name,
+                  ...restRecord
+                } = restStep.record;
+
+                // Temporarily blocked from steps:list record response (uncomment to re-enable):
+                // if (can_admin_act !== undefined) restRecord.can_admin_act = can_admin_act;
+                // if (is_mandatory !== undefined) restRecord.is_mandatory = is_mandatory;
+                // if (due_date !== undefined) restRecord.due_date = due_date;
+                // if (reviewed_at !== undefined) restRecord.reviewed_at = reviewed_at;
+                // if (completed_at !== undefined) restRecord.completed_at = completed_at;
+                // if (agent_file_id !== undefined) restRecord.agent_file_id = agent_file_id;
+                // if (agent_document_category !== undefined) restRecord.agent_document_category = agent_document_category;
+                // if (admin_files !== undefined) restRecord.admin_files = admin_files;
+                // if (admin_action_completed_at !== undefined) restRecord.admin_action_completed_at = admin_action_completed_at;
+                // if (admin_action_completed_by_name !== undefined) restRecord.admin_action_completed_by_name = admin_action_completed_by_name;
+
+                restStep.record = restRecord;
+              }
+
+              return restStep;
+            }),
+          })),
+        }));
+
+        const response = {
+          success: true,
+          talent_id: talentRow.id,
+          workflow_id: Number(wfId),
+          stage_id: requestedStageId,
+          options,
+        };
+        if (typeof cb === 'function') cb(response);
+        else socket.emit('steps:list:response', response);
+      } catch (err) {
+        sendErr(err.message || 'Failed to load stage steps');
+      }
+    }
+
+    socket.on('steps:list', handleStepsList);
+    socket.on('steps_list', handleStepsList);
 
     // Private workflow:detail (authenticated via talent access_token)
     socket.on('workflow:detail', async (params = {}, ack) => {
@@ -974,24 +1154,6 @@ function registerTalentSocket(io) {
         const errRes = { success: false, message: err.message || 'Failed to load records.' };
         if (typeof cb === 'function') cb(errRes);
         else socket.emit('talent:records:list:response', errRes);
-      }
-    });
-
-    // Update FCM token for the connected device
-    socket.on('device:update-fcm', async (params = {}, ack) => {
-      const cb = typeof params === 'function' ? params : ack;
-      try {
-        if (!talent.device_row_id || !params?.fcm_token) {
-          if (typeof cb === 'function') cb({ success: false, message: 'fcm_token is required.' });
-          return;
-        }
-        await Device.update(
-          { fcm_token: String(params.fcm_token).trim() },
-          { where: { id: talent.device_row_id } }
-        );
-        if (typeof cb === 'function') cb({ success: true });
-      } catch (err) {
-        if (typeof cb === 'function') cb({ success: false, message: err.message });
       }
     });
 
@@ -1104,6 +1266,13 @@ function registerTalentSocket(io) {
       const cb = typeof params === 'function' ? params : ack;
       const t = await sequelize.transaction();
       try {
+        const { targetTalent, talentRow: resolvedTalentRow, error: talentErr } = await resolveActionTalent(params, t);
+        if (talentErr) {
+          await t.rollback();
+          if (typeof cb === 'function') cb({ success: false, message: talentErr });
+          return;
+        }
+
         const recordId = params?.record_id ? Number(params.record_id) : null;
         const stepId = params?.step_id ? Number(params.step_id) : null;
         if (!recordId && !stepId) {
@@ -1113,8 +1282,8 @@ function registerTalentSocket(io) {
         }
 
         const whereClause = recordId
-          ? { id: recordId, talent_id: talent.id }
-          : { step_id: stepId, talent_id: talent.id };
+          ? { id: recordId, talent_id: targetTalent.id }
+          : { step_id: stepId, talent_id: targetTalent.id };
 
         let record = await TalentRecord.findOne({
           where: whereClause,
@@ -1127,11 +1296,11 @@ function registerTalentSocket(io) {
               ? await Stage.findByPk(stepRow.option_id, { attributes: ['id', 'parent_id'], transaction: t })
               : null;
             const parentStageId = stageRow?.parent_id || stepRow.stage_id;
-            const talentRow = await Talent.findByPk(talent.id, { transaction: t });
+            const talentRow = resolvedTalentRow || await Talent.findByPk(targetTalent.id, { transaction: t });
             if (talentRow && parentStageId) {
               await spawnStageWorkflowActions(talentRow, parentStageId, { transaction: t });
               record = await TalentRecord.findOne({
-                where: { step_id: stepId, talent_id: talent.id },
+                where: { step_id: stepId, talent_id: targetTalent.id },
                 transaction: t,
               });
             }
@@ -1217,7 +1386,7 @@ function registerTalentSocket(io) {
             submissionData.signature_request_id = sigReqId;
             if (!submissionData.signed) submissionData.signed = true;
             const downloaded = await downloadSignedPdfToTalentRecord({
-              talentId: talent.id,
+              talentId: targetTalent.id,
               record,
               signatureRequestId: sigReqId,
             });
@@ -1250,7 +1419,7 @@ function registerTalentSocket(io) {
             reviewed_by: null,
             reviewed_at: null,
             submitted_at: now,
-            submitted_by: talent.id,
+            submitted_by: targetTalent.id,
             completed_at: requiresApproval ? null : now,
           },
           { transaction: t }
@@ -1258,11 +1427,11 @@ function registerTalentSocket(io) {
 
         await createAuditEntry({
           recordId: record.id,
-          talentId: talent.id,
+          talentId: targetTalent.id,
           action: requiresApproval ? (isResub ? 'resubmitted' : 'submitted') : 'approved',
           actorType: 'talent',
-          actorId: talent.id,
-          actorName: talent.name,
+          actorId: targetTalent.id,
+          actorName: targetTalent.name,
           previousSubmissionStatus: prevSub,
           newSubmissionStatus: nextSub,
           previousApprovalStatus: prevAppr,
@@ -1276,7 +1445,7 @@ function registerTalentSocket(io) {
         if (requiresApproval) {
           await activateSiblingAgentApproval(record, {
             isResubmission: isResub,
-            actorId: talent.id,
+            actorId: targetTalent.id,
             submissionData,
             now,
             transaction: t,
@@ -1286,13 +1455,13 @@ function registerTalentSocket(io) {
           // so the delegated approval becomes actionable for the SAME talent only.
           await activateSiblingAgentApproval(record, {
             isResubmission: isResub,
-            actorId: talent.id,
+            actorId: targetTalent.id,
             submissionData,
             now,
             transaction: t,
             targetTypes: ['agent_approval', 'mark_attendance'],
           });
-          const talentRow = await Talent.findByPk(talent.id, { transaction: t });
+          const talentRow = resolvedTalentRow || await Talent.findByPk(targetTalent.id, { transaction: t });
           if (talentRow) {
             journeyAdvance = await checkAndAdvanceJourneyStage(talentRow, record.stage_id || record.journey_record_id, {
               actorId: null,
@@ -1310,35 +1479,42 @@ function registerTalentSocket(io) {
             ? 'Document submitted for agent approval.'
             : 'Document signed and submitted. No agent approval required.';
 
+        const formattedRecord = formatRecordForBase(getBaseUrlFromSocket(socket), record);
         const eventName = requiresApproval
           ? (isResub ? 'submission:resubmitted' : 'submission:created')
           : 'talent:action:updated';
         const eventPayload = {
-          talent_id: talent.id,
-          record,
+          talent_id: targetTalent.id,
+          record: formattedRecord,
           journeyAdvance,
           requires_approval: requiresApproval,
           message: submitMessage,
         };
-        talentIo.to(`talent:${talent.id}`).emit(eventName, eventPayload);
+        talentIo.to(`talent:${targetTalent.id}`).emit(eventName, eventPayload);
+        if (Number(targetTalent.id) !== Number(talent.id)) {
+          socket.emit(eventName, eventPayload);
+        }
         broadcastAdminWorkflowEvent(io, {
-          agentId: talent.agent_id,
+          agentId: targetTalent.agent_id,
           event: eventName,
           payload: eventPayload,
         });
         if (journeyAdvance?.advanced) {
-          talentIo.to(`talent:${talent.id}`).emit('talent:journey:updated', journeyAdvance);
+          talentIo.to(`talent:${targetTalent.id}`).emit('talent:journey:updated', journeyAdvance);
+          if (Number(targetTalent.id) !== Number(talent.id)) {
+            socket.emit('talent:journey:updated', journeyAdvance);
+          }
           broadcastAdminWorkflowEvent(io, {
-            agentId: talent.agent_id,
+            agentId: targetTalent.agent_id,
             event: 'talent:journey:updated',
-            payload: { talent_id: talent.id, ...journeyAdvance },
+            payload: { talent_id: targetTalent.id, ...journeyAdvance },
           });
         }
 
         if (typeof cb === 'function') {
           cb({
             success: true,
-            record,
+            record: formattedRecord,
             journeyAdvance,
             requires_approval: requiresApproval,
             message: submitMessage,
@@ -1357,15 +1533,23 @@ function registerTalentSocket(io) {
     socket.on('dropbox:sign-url', async (params = {}, ack) => {
       const cb = typeof params === 'function' ? params : ack;
       try {
+        const { targetTalent, error: talentErr } = await resolveActionTalent(params);
+        if (talentErr) {
+          const errRes = { success: false, message: talentErr };
+          if (typeof cb === 'function') cb(errRes);
+          else socket.emit('dropbox:sign-url:response', errRes);
+          return;
+        }
+
         const recordId = params?.record_id ? Number(params.record_id) : null;
         const stepId = params?.step_id ? Number(params.step_id) : null;
-        console.log('[talentSocket] dropbox:sign-url', { talentId: talent.id, recordId, stepId });
+        console.log('[talentSocket] dropbox:sign-url', { talentId: targetTalent.id, recordId, stepId });
         if (!recordId && !stepId) {
           if (typeof cb === 'function') cb({ success: false, message: 'record_id or step_id is required.' });
           return;
         }
         const result = await createTalentEmbeddedSignUrl({
-          talentId: talent.id,
+          talentId: targetTalent.id,
           recordId,
           stepId,
         });
@@ -1479,7 +1663,46 @@ function registerTalentSocket(io) {
             where,
             order: [['type', 'ASC'], ['name', 'ASC']],
           });
-          const formatted = docs.map(formatDoc);
+          let formatted = docs.map(formatDoc);
+
+          if (formatted.some((item) => item.type === 'folder')) {
+            const optionWhere = where.option_id !== undefined ? { option_id: where.option_id } : {};
+            const allDocs = await Document.findAll({
+              attributes: ['id', 'parent_id', 'type'],
+              where: optionWhere,
+              raw: true,
+            });
+            const childrenByParent = new Map();
+            const foldersWithFiles = new Set();
+            for (const row of allDocs) {
+              const pId = row.parent_id !== null && row.parent_id !== undefined ? Number(row.parent_id) : null;
+              if (row.type === 'folder') {
+                if (pId !== null) {
+                  if (!childrenByParent.has(pId)) childrenByParent.set(pId, []);
+                  childrenByParent.get(pId).push(Number(row.id));
+                }
+              } else if (pId !== null) {
+                foldersWithFiles.add(pId);
+              }
+            }
+            const memo = new Map();
+            const isFolderNonEmpty = (folderId, visiting = new Set()) => {
+              if (memo.has(folderId)) return memo.get(folderId);
+              if (foldersWithFiles.has(folderId)) {
+                memo.set(folderId, true);
+                return true;
+              }
+              if (visiting.has(folderId)) return false;
+              visiting.add(folderId);
+              const children = childrenByParent.get(folderId) || [];
+              const nonEmpty = children.some((childId) => isFolderNonEmpty(childId, visiting));
+              memo.set(folderId, nonEmpty);
+              return nonEmpty;
+            };
+            formatted = formatted.filter(
+              (item) => item.type !== 'folder' || isFolderNonEmpty(Number(item.id))
+            );
+          }
 
           const response = {
             success: true,
@@ -1527,13 +1750,38 @@ function registerTalentSocket(io) {
           }
         }
 
-        let folders = rootFolders;
+        const pruneEmptyFolders = (folderList, visited = new Set()) => {
+          const result = [];
+          for (const folder of folderList) {
+            const folderId = Number(folder.id);
+            if (visited.has(folderId)) continue;
+            visited.add(folderId);
+            const nonEmptySubfolders = pruneEmptyFolders(folder.folders, visited);
+            if (nonEmptySubfolders.length > 0 || folder.files.length > 0) {
+              result.push({
+                ...folder,
+                folders: nonEmptySubfolders,
+              });
+            }
+          }
+          return result;
+        };
+
+        const countTreeItems = (folderList, fileList) => {
+          let total = fileList.length;
+          for (const folder of folderList) {
+            total += 1 + countTreeItems(folder.folders, folder.files);
+          }
+          return total;
+        };
+
+        let folders = pruneEmptyFolders(rootFolders);
         let files = rootFiles;
-        let count = formatted.length;
+        let count = countTreeItems(folders, files);
 
         if (hasParentFilter && targetParentId !== null) {
           const targetFolder = folderMap.get(targetParentId);
-          folders = targetFolder ? targetFolder.folders : [];
+          folders = targetFolder ? pruneEmptyFolders(targetFolder.folders) : [];
           files = targetFolder ? targetFolder.files : [];
           count = folders.length + files.length;
         } else if (hasParentFilter && targetParentId === null) {
