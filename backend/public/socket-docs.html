@@ -558,7 +558,10 @@
           { name: 'login_id', type: 'number', required: true, values: 'e.g. 3', note: 'Required talent login ID (tbl_talent_logins.id)' },
           { name: 'stage_id', type: 'number', required: true, values: 'e.g. 33', note: 'Required stage ID to load options/steps for' },
           { name: 'workflow_id', type: 'number', required: false, values: 'e.g. 19 (defaults to talent.workflow_id)', note: 'Optional workflow ID override' },
-          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' }
+          { name: 'status', type: 'string', required: false, values: '"published" | "default" (default: "published")', note: 'Filter by workflow status' },
+          { name: 'record_type', type: 'string', required: false, values: '"workflow_action" | "task"', note: 'Optional filter applied to the records array' },
+          { name: 'submission_status', type: 'string', required: false, values: '"assigned" | "in_progress" | "submitted" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "resubmitted"', note: 'Optional filter applied to the records array' },
+          { name: 'stage_id', type: 'number', required: false, values: 'e.g. 33', note: 'Optional filter applied to the records array' }
         ],
         defaultPayload: {
           login_id: 3,
