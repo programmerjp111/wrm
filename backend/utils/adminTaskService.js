@@ -64,7 +64,6 @@ function requiresApprovalFromSettings(stepType, settings = {}) {
 
 function isRecordComplete(rec) {
   if (!rec) return false;
-  if (rec.approval_status === 'approved' || rec.approval_status === 'not_required') return true;
   if (rec.status === 'completed' || rec.status === 'approved') return true;
   return false;
 }
@@ -120,10 +119,9 @@ function classifyRecord(record, step = null) {
   const actor = record?.metadata?.actor || step?.actor || 'talent';
   const settings = getMergedSettings(record, step);
   const completed = isRecordComplete(record);
-  const subStatus = record?.submission_status || 'assigned';
-  const apprStatus = record?.approval_status || 'pending';
+  const status = record?.status || 'assigned';
   const rejectedStatuses = ['rejected', 'changes_requested'];
-  const isRejected = !completed && (rejectedStatuses.includes(subStatus) || rejectedStatuses.includes(apprStatus));
+  const isRejected = !completed && rejectedStatuses.includes(status);
 
   const result = {
     step_type: stepType,
@@ -137,7 +135,7 @@ function classifyRecord(record, step = null) {
     waiting_on: null,
   };
 
-  if (!record || subStatus === 'cancelled') {
+  if (!record || status === 'cancelled') {
     return result;
   }
 
@@ -214,8 +212,7 @@ function classifyRecord(record, step = null) {
   const needsApproval = requiresApprovalFromSettings(stepType, settings);
   if (
     needsApproval
-    && apprStatus === 'pending'
-    && ['submitted', 'pending_approval', 'resubmitted'].includes(subStatus)
+    && ['submitted', 'pending_approval', 'resubmitted'].includes(status)
   ) {
     result.responsibility = 'approval_action';
     result.admin_action_type = 'review_approval';
@@ -271,8 +268,6 @@ function isApprovalWaitingOnTalent(record, allSteps, recordByTalentStep) {
   const stepType = record?.metadata?.step_type || step.type || null;
   if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
   if (
-    record.approval_status === 'approved' ||
-    record.approval_status === 'not_required' ||
     record.status === 'completed' ||
     record.status === 'approved'
   ) {
@@ -288,7 +283,7 @@ function isApprovalWaitingOnTalent(record, allSteps, recordByTalentStep) {
   if (!TALENT_SUBMISSION_TYPES.has(prevStep.type)) return false;
   const prevRec = recordByTalentStep.get(`${record.talent_id}:${prevStep.id}`);
   if (!prevRec) return true;
-  return !['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(prevRec.submission_status);
+  return !['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(prevRec.status);
 }
 
 function computeRecordLock(record, allSteps, recordByTalentStep, delegatedSourceIds = null) {
@@ -306,8 +301,7 @@ function computeRecordLock(record, allSteps, recordByTalentStep, delegatedSource
       && delegatedSourceIds
       && delegatedSourceIds.has(Number(earlierRecord.id))
       && (
-        ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(earlierRecord.submission_status)
-        || earlierRecord.status === 'completed'
+        ['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(earlierRecord.status)
       )
     );
     if (!isRecordComplete(earlierRecord) && !delegatedCompletion) {
@@ -334,7 +328,7 @@ async function getAdminTaskList({
 } = {}) {
   const where = {
     record_type: { [Op.in]: ['workflow_action', 'task'] },
-    submission_status: { [Op.ne]: 'cancelled' },
+    status: { [Op.ne]: 'cancelled' },
   };
   if (talentId) where.talent_id = Number(talentId);
   if (workflowId) where.workflow_id = Number(workflowId);
@@ -420,7 +414,7 @@ async function getAdminTaskList({
       && delegatedStepIds.has(Number(r.step_id))
     ) {
       hiddenRecordIds.add(Number(r.id));
-      if (['submitted', 'pending_approval', 'resubmitted'].includes(r.submission_status)) {
+      if (['submitted', 'pending_approval', 'resubmitted'].includes(r.status)) {
         delegatedSourceIds.add(Number(r.id));
       }
     }
@@ -503,8 +497,6 @@ async function getAdminTaskList({
       blocked_by_step: lock.blocked_by_step,
       waiting_on: waitingOnTalentSubmission ? 'talent' : cls.waiting_on,
       status: rec.status,
-      submission_status: rec.submission_status,
-      approval_status: rec.approval_status,
       assigned_to: rec.assigned_to || null,
       agent: rec.assignee || rec.stage?.agent || rec.talent?.agent || null,
       metadata: rec.metadata || {},

@@ -29,10 +29,9 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
 
   useEffect(() => {
     if (!open || !record) return;
-    const isRejectedState =
-      record.submission_status === 'rejected' || record.approval_status === 'rejected';
+    const isRejectedState = record.status === 'rejected';
     setRejectionReason(isRejectedState ? (record.rejection_reason || '') : '');
-    setReviewerNotes(record.submission_status === 'changes_requested' ? (record.reviewer_notes || '') : '');
+    setReviewerNotes(record.status === 'changes_requested' ? (record.reviewer_notes || '') : '');
     setAgentFile(null);
     setDocumentCategory('Signed Document');
     setPreviewOpen(false);
@@ -180,7 +179,7 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
     sourceRecord?.metadata?.signature_request_id ||
     null;
   const targetPdfRecord = sourceRecord || activeRecord;
-  const isViewOnly = activeRecord?.approval_status === 'not_required';
+  const isViewOnly = activeRecord?.status === 'completed';
   const needsSignedPdfSync = Boolean(signatureRequestId) && !submittedFileRecord?.file_name;
 
   async function handleSyncSignedPdf() {
@@ -276,9 +275,8 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
                 </div>
               </div>
               <div className="d-flex align-items-center gap-2">
-                <Badge tone="primary">{record.submission_status?.replace('_', ' ')}</Badge>
-                <Badge tone={record.approval_status === 'approved' ? 'success' : record.approval_status === 'rejected' ? 'danger' : 'warning'}>
-                  {record.approval_status?.replace('_', ' ')}
+                <Badge tone={['approved', 'completed'].includes(record.status) ? 'success' : record.status === 'rejected' ? 'danger' : 'warning'}>
+                  {String(record.status || 'pending').replace(/_/g, ' ')}
                 </Badge>
               </div>
             </div>

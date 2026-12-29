@@ -44,8 +44,8 @@ router.get('/', async (req, res) => {
       talent_id,
       workflow_id,
       stage_id,
+      status,
       submission_status,
-      approval_status,
       date_from,
       date_to,
       search,
@@ -85,8 +85,7 @@ router.get('/', async (req, res) => {
 
     const baseWhere = {
       record_type: { [Op.in]: ['workflow_action', 'task'] },
-      submission_status: { [Op.ne]: 'cancelled' },
-      approval_status: { [Op.ne]: 'not_required' },
+      status: { [Op.ne]: 'cancelled' },
       ...(agent_id ? { [Op.or]: agentOrConditions } : {}),
     };
 
@@ -112,14 +111,14 @@ router.get('/', async (req, res) => {
     // Stats across the agent's (or agency's) scope
     const allScopedRaw = await TalentRecord.findAll({
       where: baseWhere,
-      attributes: ['id', 'talent_id', 'stage_id', 'step_id', 'submission_status', 'approval_status', 'due_date', 'metadata', 'created_at', 'updated_at', 'status', 'rejection_reason', 'reviewer_notes'],
+      attributes: ['id', 'talent_id', 'stage_id', 'step_id', 'due_date', 'metadata', 'created_at', 'updated_at', 'status', 'rejection_reason', 'reviewer_notes'],
       include: [
         { model: Step, as: 'step', attributes: ['id', 'type', 'actor', 'option_id', 'group_name', 'settings', 'stage_id', 'sort_order', 'title'] },
         { model: Stage, as: 'stage', attributes: ['id', 'name', 'agent_id'] },
       ],
     });
     const allScopedInitial = allScopedRaw.filter((r) => (
-      REVIEWABLE_SUBMISSION_STATUSES.has(r.submission_status)
+      REVIEWABLE_SUBMISSION_STATUSES.has(r.status)
       || isAdminOwnedRecord(r)
       || classifyRecord(r, r.step || null).admin_action_required
     ));
@@ -174,7 +173,7 @@ router.get('/', async (req, res) => {
       const sType = r.step?.type || r.metadata?.step_type || null;
       if (sType !== 'agent_approval' && sType !== 'mark_attendance') continue;
       if (r.metadata?.source_record_id || r.metadata?.auto_completed_from_record_id) continue;
-      if (['approved', 'rejected'].includes(r.approval_status) || r.status === 'completed') continue;
+      if (['approved', 'rejected', 'completed'].includes(r.status)) continue;
       const prevStep = previousStepByStepId.get(Number(r.step_id));
       if (!prevStep || !TALENT_SUBMISSION_TYPES.has(prevStep.type)) continue;
       const awaiting = await isApprovalAwaitingTalentSubmission(r, { prevStep });
@@ -199,7 +198,7 @@ router.get('/', async (req, res) => {
         && delegatedStepIds.has(Number(r.step_id))
       ) {
         hiddenSourceIds.add(Number(r.id));
-        if (['submitted', 'pending_approval', 'resubmitted'].includes(r.submission_status)) {
+        if (['submitted', 'pending_approval', 'resubmitted'].includes(r.status)) {
           delegatedSourceIds.add(Number(r.id));
         }
       }
@@ -217,9 +216,9 @@ router.get('/', async (req, res) => {
         where: {
           talent_id: lockTalentIds,
           record_type: { [Op.in]: ['workflow_action', 'task'] },
-          submission_status: { [Op.ne]: 'cancelled' },
+          status: { [Op.ne]: 'cancelled' },
         },
-        attributes: ['id', 'talent_id', 'step_id', 'record_type', 'status', 'submission_status', 'approval_status', 'metadata'],
+        attributes: ['id', 'talent_id', 'step_id', 'record_type', 'status', 'metadata'],
       });
       for (const r of lockRecords) {
         if (!r.talent_id || !r.step_id) continue;
@@ -263,18 +262,18 @@ router.get('/', async (req, res) => {
       const lock = lockById.get(Number(r.id)) || { locked: false };
       if (cls.admin_action_required && !lock.locked) {
         stats.pendingApprovals += 1;
-      } else if (!cls.admin_action_required && r.submission_status === 'approved') {
+      } else if (!cls.admin_action_required && (r.status === 'approved' || r.status === 'completed')) {
         stats.approvedSubmissions += 1;
-      } else if (!cls.admin_action_required && r.submission_status === 'rejected') {
+      } else if (!cls.admin_action_required && r.status === 'rejected') {
         stats.rejectedSubmissions += 1;
-      } else if (!cls.admin_action_required && r.submission_status === 'changes_requested') {
+      } else if (!cls.admin_action_required && r.status === 'changes_requested') {
         stats.changesRequested += 1;
       }
 
       if (
         r.due_date &&
         new Date(r.due_date) < now &&
-        !['approved', 'cancelled', 'completed'].includes(r.submission_status)
+        !['approved', 'cancelled', 'completed'].includes(r.status)
       ) {
         stats.overdueSubmissions += 1;
       }
@@ -288,22 +287,15 @@ router.get('/', async (req, res) => {
     if (talent_id) where.talent_id = Number(talent_id);
     if (workflow_id) where.workflow_id = Number(workflow_id);
     if (stage_id) where.stage_id = Number(stage_id);
-    if (submission_status && submission_status !== 'all') {
-      if (submission_status === 'pending_review') {
-        where.submission_status = { [Op.in]: ['assigned', 'in_progress', 'submitted', 'pending_approval', 'resubmitted'] };
-        where.approval_status = 'pending';
-      } else if (submission_status === 'agent_action') {
-        where.approval_status = 'pending';
-        where.submission_status = { [Op.in]: ['assigned', 'in_progress', 'submitted', 'pending_approval', 'resubmitted'] };
-      } else if (submission_status === 'waiting') {
-        where.submission_status = { [Op.in]: ['assigned', 'in_progress'] };
-        where.approval_status = 'pending';
+    const filterStatus = status || submission_status;
+    if (filterStatus && filterStatus !== 'all') {
+      if (filterStatus === 'pending_review' || filterStatus === 'agent_action') {
+        where.status = { [Op.in]: ['assigned', 'pending', 'in_progress', 'submitted', 'pending_approval', 'resubmitted'] };
+      } else if (filterStatus === 'waiting') {
+        where.status = { [Op.in]: ['assigned', 'pending', 'in_progress'] };
       } else {
-        where.submission_status = submission_status;
+        where.status = filterStatus;
       }
-    }
-    if (approval_status && approval_status !== 'all') {
-      where.approval_status = approval_status;
     }
     if (date_from || date_to) {
       where.created_at = {};
@@ -325,13 +317,13 @@ router.get('/', async (req, res) => {
     // Filter to records the admin portal can act on (talent submissions + all agent actions)
     const allMatching = await TalentRecord.findAll({
       where,
-      attributes: ['id', 'submission_status', 'approval_status', 'status', 'step_id', 'metadata'],
+      attributes: ['id', 'status', 'step_id', 'metadata'],
       include: [{ model: Step, as: 'step', attributes: ['id', 'type', 'actor', 'option_id', 'group_name', 'settings'] }],
     });
     const visibleMatching = allMatching.filter((r) => (
       !waitingRecordIds.has(Number(r.id))
       && (
-        ['submitted', 'pending_approval', 'resubmitted', 'approved', 'rejected', 'changes_requested'].includes(r.submission_status)
+        ['submitted', 'pending_approval', 'resubmitted', 'approved', 'rejected', 'changes_requested'].includes(r.status)
         || isAdminOwnedRecord(r)
         || classifyRecord(r, r.step || null).admin_action_required
       )
@@ -435,19 +427,18 @@ router.get('/', async (req, res) => {
         && stepType !== 'provide_access'
         && stepType !== 'view_resources'
         && stepType !== 'calendly'
-        && stepType !== 'vimeo'
-        && json.approval_status !== 'not_required';
+        && stepType !== 'vimeo';
 
       // An agent_approval step is only actionable once the talent submission it
       // reviews exists (activated or already submitted).
-      const sourceStatus = sourceRecord?.submission_status || null;
+      const sourceStatus = sourceRecord?.status || null;
       const hasLinkedSubmission = Boolean(
         srcId
-        || (sourceRecord && ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(sourceStatus))
+        || (sourceRecord && ['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(sourceStatus))
       );
       const awaitingTalentSubmission = Boolean(
         stepType === 'agent_approval'
-        && json.approval_status !== 'approved'
+        && json.status !== 'approved'
         && json.status !== 'completed'
         && !hasLinkedSubmission
       );
@@ -456,8 +447,8 @@ router.get('/', async (req, res) => {
         !awaitingTalentSubmission
         && (
           cls.admin_action_required
-          || (isAdminStep && json.approval_status === 'pending' && json.status !== 'completed')
-          || (!isAdminStep && needsApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(json.submission_status))
+          || (isAdminStep && ['assigned', 'pending', 'in_progress', 'pending_approval', 'resubmitted'].includes(json.status))
+          || (!isAdminStep && needsApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(json.status))
         )
       );
       const adminActionType = cls.admin_action_type
@@ -480,7 +471,7 @@ router.get('/', async (req, res) => {
         blocked_by_step: lock.blocked_by_step,
         waiting_on: cls.waiting_on,
         responsibility: cls.responsibility,
-        waiting_for_talent_submission: awaitingTalentSubmission || Boolean(isAdminStep && !actionableNow && !lock.locked && json.approval_status !== 'approved' && json.status !== 'completed'),
+        waiting_for_talent_submission: awaitingTalentSubmission || Boolean(isAdminStep && !actionableNow && !lock.locked && json.status !== 'approved' && json.status !== 'completed'),
         admin_actionable: actionableNow,
         talent: json.talent ? { ...json.talent, workflow_ref: encodeTalentRef(json.talent.id) } : json.talent,
         file_url: fileUrl,

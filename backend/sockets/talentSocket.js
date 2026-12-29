@@ -185,7 +185,7 @@ function computeWorkflowSummaryFromRecords(talent, records, stagesForWf = [], st
 
   stagesForWf.forEach((st, idx) => {
     const stRecs = actionByStageId.get(Number(st.id)) || [];
-    const mandatory = stRecs.filter((r) => r.is_mandatory !== false && r.submission_status !== 'cancelled');
+    const mandatory = stRecs.filter((r) => r.is_mandatory !== false && r.status !== 'cancelled');
     const isDone =
       (mandatory.length > 0 && mandatory.every(isRecordProcessCompleted)) ||
       (currentIdx > idx && currentIdx >= 0);
@@ -203,10 +203,10 @@ function computeWorkflowSummaryFromRecords(talent, records, stagesForWf = [], st
   const completedProcesses = actionRecs.filter(isRecordProcessCompleted).length;
 
   const pendingApprovals = actionRecs.filter(
-    (r) => PENDING_SUBMISSION_STATUSES.has(r.submission_status) && r.approval_status !== 'not_required'
+    (r) => PENDING_SUBMISSION_STATUSES.has(r.status)
   ).length;
   const rejectedCount = actionRecs.filter(
-    (r) => REJECTED_SUBMISSION_STATUSES.has(r.submission_status) || REJECTED_SUBMISSION_STATUSES.has(r.approval_status)
+    (r) => REJECTED_SUBMISSION_STATUSES.has(r.status)
   ).length;
 
   const activeActions = activeStage ? (actionByStageId.get(Number(activeStage.id)) || []) : actionRecs;
@@ -246,7 +246,7 @@ function computeWorkflowSummaryFromRecords(talent, records, stagesForWf = [], st
     workflowStatus = 'pending_approval';
   } else {
     const hasActivity = actionRecs.some(
-      (a) => a.submission_status !== 'assigned' || a.status === 'in_progress' || a.status === 'completed'
+      (a) => a.status !== 'assigned' && a.status !== 'pending'
     );
     workflowStatus = hasActivity || completedSteps > 0 ? 'in_progress' : 'not_started';
   }
@@ -274,7 +274,7 @@ async function buildTalentWorkflowSummaryAndActivities(talentRow, workflowTree) 
   const records = await TalentRecord.findAll({
     where: { talent_id: talentRow.id },
     attributes: [
-      'id', 'record_type', 'status', 'submission_status', 'approval_status', 'is_mandatory',
+      'id', 'record_type', 'status', 'is_mandatory',
       'stage_id', 'step_id', 'title', 'description', 'metadata', 'updated_at', 'created_at',
       'completed_at', 'sort_order',
     ],
@@ -353,8 +353,8 @@ async function buildTalentWorkflowSummaryAndActivities(talentRow, workflowTree) 
       tag: a.actor_type,
       actor_name: a.actor_name || a.actor_type,
       record_id: a.record_id,
-      previous_submission_status: a.previous_submission_status,
-      new_submission_status: a.new_submission_status,
+      previous_status: a.previous_status,
+      new_status: a.new_status,
       created_at: a.created_at,
     })),
   ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -486,12 +486,7 @@ function formatRecordForBase(baseUrl, row) {
 
 function isRecordProcessCompleted(rec) {
   if (!rec) return false;
-  return (
-    rec.approval_status === 'approved' ||
-    rec.approval_status === 'not_required' ||
-    rec.status === 'completed' ||
-    rec.status === 'approved'
-  );
+  return rec.status === 'completed' || rec.status === 'approved';
 }
 
 /**
@@ -1190,7 +1185,8 @@ function registerTalentSocket(io) {
           talent_id: talent.id,
           record_type: { [Op.in]: ['workflow_action', 'task'] },
         };
-        if (params?.submission_status) where.submission_status = params.submission_status;
+        const statusFilter = params?.status || params?.submission_status;
+        if (statusFilter) where.status = statusFilter;
 
         const actions = await TalentRecord.findAll({
           where,
@@ -1249,8 +1245,8 @@ function registerTalentSocket(io) {
           return;
         }
 
-        if (record.submission_status === 'assigned') {
-          await record.update({ status: 'in_progress', submission_status: 'in_progress' });
+        if (record.status === 'assigned' || record.status === 'pending') {
+          await record.update({ status: 'in_progress' });
         }
 
         talentIo.to(`talent:${talent.id}`).emit('talent:action:updated', { record });
@@ -1325,7 +1321,7 @@ function registerTalentSocket(io) {
           return;
         }
 
-        if (record.approval_status === 'approved' && !record.metadata?.allow_edit_after_approval) {
+        if (record.status === 'approved' && !record.metadata?.allow_edit_after_approval) {
           await t.rollback();
           if (typeof cb === 'function') cb({ success: false, message: 'Approved submissions cannot be edited.' });
           return;
@@ -1354,19 +1350,16 @@ function registerTalentSocket(io) {
           return;
         }
 
-        const prevSub = record.submission_status;
-        const prevAppr = record.approval_status;
+        const prevStatus = record.status;
         const stepType = record.metadata?.step_type || null;
         const isViewContent = stepType === 'view_content';
         const requiresApproval = isViewContent ? false : await stepRequiresApproval(record);
-        const isResub = ['rejected', 'changes_requested'].includes(prevSub) || ['rejected', 'changes_requested'].includes(prevAppr);
-        const nextSub = isViewContent
+        const isResub = ['rejected', 'changes_requested'].includes(prevStatus);
+        const nextStatus = isViewContent
           ? 'approved'
           : requiresApproval
             ? (isResub ? 'resubmitted' : 'pending_approval')
-            : 'submitted';
-        const nextAppr = isViewContent ? 'approved' : (requiresApproval ? 'pending' : 'not_required');
-        const nextStatus = isViewContent ? 'approved' : (requiresApproval ? 'in_progress' : 'completed');
+            : 'completed';
         const incomingSubData = params?.submission_data && typeof params.submission_data === 'object'
           ? params.submission_data
           : {};
@@ -1413,8 +1406,6 @@ function registerTalentSocket(io) {
         await record.update(
           {
             status: nextStatus,
-            submission_status: nextSub,
-            approval_status: nextAppr,
             submission_data: submissionData,
             metadata: nextMetadata,
             ...signedFileFields,
@@ -1436,10 +1427,8 @@ function registerTalentSocket(io) {
           actorType: 'talent',
           actorId: targetTalent.id,
           actorName: targetTalent.name,
-          previousSubmissionStatus: prevSub,
-          newSubmissionStatus: nextSub,
-          previousApprovalStatus: prevAppr,
-          newApprovalStatus: nextAppr,
+          previousStatus: prevStatus,
+          newStatus: nextStatus,
           comment: submissionData?.notes || (requiresApproval ? (isResub ? 'Resubmitted via app' : 'Submitted via app') : (isViewContent ? 'Viewed and approved via Next' : 'Completed (no approval required)')),
           submissionSnapshot: { submission_data: submissionData },
           transaction: t,

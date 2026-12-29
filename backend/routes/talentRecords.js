@@ -456,8 +456,7 @@ router.patch('/:recordId/status', async (req, res) => {
           journey_record_id: record.id,
           record_type: { [Op.in]: ['workflow_action', 'task'] },
           is_mandatory: true,
-          approval_status: { [Op.ne]: 'approved' },
-          submission_status: { [Op.ne]: 'cancelled' },
+          status: { [Op.notIn]: ['approved', 'completed', 'cancelled'] },
         },
         transaction: t,
       });
@@ -533,7 +532,7 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
       return res.status(403).json({ message: 'This step is an agent-only approval step and cannot be submitted by talent.' });
     }
 
-    if (record.approval_status === 'approved' && !record.metadata?.allow_edit_after_approval) {
+    if (record.status === 'approved' && !record.metadata?.allow_edit_after_approval) {
       await t.rollback();
       return res.status(403).json({ message: 'Approved submissions cannot be edited.' });
     }
@@ -563,18 +562,15 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
       }
     }
 
-    const prevSubStatus = record.submission_status;
-    const prevApprStatus = record.approval_status;
+    const prevStatus = record.status;
     const isViewContent = getRecordStepType(record) === 'view_content';
     const requiresApproval = isViewContent ? false : await stepRequiresApproval(record);
-    const isResubmission = prevSubStatus === 'rejected' || prevSubStatus === 'changes_requested' || prevApprStatus === 'rejected' || prevApprStatus === 'changes_requested';
-    const nextSubStatus = isViewContent
+    const isResubmission = prevStatus === 'rejected' || prevStatus === 'changes_requested';
+    const nextStatus = isViewContent
       ? 'approved'
       : requiresApproval
         ? (isResubmission ? 'resubmitted' : 'pending_approval')
-        : 'submitted';
-    const nextApprStatus = isViewContent ? 'approved' : (requiresApproval ? 'pending' : 'not_required');
-    const nextStatus = isViewContent ? 'approved' : (requiresApproval ? 'in_progress' : 'completed');
+        : 'completed';
 
     let filePath = record.file_path;
     let fileName = record.file_name;
@@ -600,8 +596,6 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
     await record.update(
       {
         status: nextStatus,
-        submission_status: nextSubStatus,
-        approval_status: nextApprStatus,
         submission_data: submissionData,
         submitted_at: now,
         submitted_by: actorId,
@@ -621,10 +615,8 @@ router.post('/:recordId/submit', upload.single('file'), async (req, res) => {
       actorType,
       actorId,
       actorName,
-      previousSubmissionStatus: prevSubStatus,
-      newSubmissionStatus: nextSubStatus,
-      previousApprovalStatus: prevApprStatus,
-      newApprovalStatus: nextApprStatus,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
       comment: submissionData?.notes || body.notes || (requiresApproval ? (isResubmission ? 'Resubmitted for review' : 'Submitted for approval') : 'Completed (no approval required)'),
       submissionSnapshot: { submission_data: submissionData, file_name: fileName, file_path: filePath },
       transaction: t,
@@ -730,13 +722,7 @@ router.post('/:recordId/review', upload.single('agent_file'), async (req, res) =
       return res.status(404).json({ message: 'Record not found.' });
     }
 
-    if (record.approval_status === 'not_required') {
-      await t.rollback();
-      return res.status(400).json({ message: 'This step does not require agent approval.' });
-    }
-
     if (
-      record.approval_status === 'approved' ||
       record.status === 'completed' ||
       record.status === 'approved'
     ) {
@@ -792,15 +778,11 @@ router.post('/:recordId/review', upload.single('agent_file'), async (req, res) =
       return res.status(400).json({ message: 'Instructions are required when requesting changes.' });
     }
 
-    const prevSubStatus = record.submission_status;
-    const prevApprStatus = record.approval_status;
+    const prevStatus = record.status;
     const now = new Date();
 
-    const nextSubStatus =
+    const nextStatus =
       decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes_requested';
-    const nextApprStatus =
-      decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'changes_requested';
-    const nextStatus = decision === 'approve' ? 'completed' : decision === 'reject' ? 'rejected' : 'pending';
 
     let nextMetadata = { ...(record.metadata || {}) };
     let agentFileRecord = null;
@@ -817,8 +799,6 @@ router.post('/:recordId/review', upload.single('agent_file'), async (req, res) =
           title: `${document_category}: ${req.file.originalname}`,
           description: `Uploaded by ${reviewer_name} during review of "${record.title}"`,
           status: 'approved',
-          submission_status: 'approved',
-          approval_status: 'approved',
           is_mandatory: false,
           file_path: req.file.filename,
           file_name: req.file.originalname,
@@ -885,8 +865,6 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
     await record.update(
       {
         status: nextStatus,
-        submission_status: nextSubStatus,
-        approval_status: nextApprStatus,
         completed_at: decision === 'approve' ? now : null,
         reviewed_by: reviewer_id ? Number(reviewer_id) : null,
         reviewed_at: now,
@@ -911,10 +889,8 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
       actorType: reviewer_role === 'admin' ? 'admin' : 'agent',
       actorId: reviewer_id ? Number(reviewer_id) : null,
       actorName: reviewer_name,
-      previousSubmissionStatus: prevSubStatus,
-      newSubmissionStatus: nextSubStatus,
-      previousApprovalStatus: prevApprStatus,
-      newApprovalStatus: nextApprStatus,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
       comment: commentText,
       transaction: t,
     });
@@ -961,14 +937,11 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
             : [];
 
         for (const sibling of siblingApprovals) {
-          if (decision === 'approve' && sibling.approval_status !== 'approved') {
-            const sibPrevSub = sibling.submission_status;
-            const sibPrevAppr = sibling.approval_status;
+          if (decision === 'approve' && sibling.status !== 'approved' && sibling.status !== 'completed') {
+            const sibPrevStatus = sibling.status;
             await sibling.update(
               {
-                status: 'completed',
-                submission_status: 'approved',
-                approval_status: 'approved',
+                status: 'approved',
                 completed_at: now,
                 reviewed_by: reviewer_id ? Number(reviewer_id) : null,
                 reviewed_at: now,
@@ -993,19 +966,15 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
               actorType: reviewer_role === 'admin' ? 'admin' : 'agent',
               actorId: reviewer_id ? Number(reviewer_id) : null,
               actorName: reviewer_name,
-              previousSubmissionStatus: sibPrevSub,
-              newSubmissionStatus: 'approved',
-              previousApprovalStatus: sibPrevAppr,
-              newApprovalStatus: 'approved',
+              previousStatus: sibPrevStatus,
+              newStatus: 'approved',
               comment: `Auto-completed on approval of "${record.title}"`,
               transaction: t,
             });
-          } else if (decision !== 'approve' && sibling.status !== 'pending') {
+          } else if (decision !== 'approve' && sibling.status !== 'assigned' && sibling.status !== 'pending') {
             await sibling.update(
               {
-                status: 'pending',
-                submission_status: 'not_submitted',
-                approval_status: 'pending',
+                status: 'assigned',
                 completed_at: null,
                 updated_by: reviewer_id ? Number(reviewer_id) : null,
               },
@@ -1019,7 +988,7 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
             talent_id: req.talent.id,
             stage_id: record.stage_id,
             record_type: 'workflow_action',
-            submission_status: { [Op.in]: ['pending_approval', 'resubmitted', 'submitted'] },
+            status: { [Op.in]: ['pending_approval', 'resubmitted', 'submitted'] },
             id: { [Op.ne]: record.id },
           },
           include: [{ model: Step, as: 'step', attributes: ['id', 'type', 'group_name', 'option_id'] }],
@@ -1030,8 +999,7 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
         );
 
         for (const sibling of siblingSubmissions) {
-          const sibPrevSub = sibling.submission_status;
-          const sibPrevAppr = sibling.approval_status;
+          const sibPrevStatus = sibling.status;
           const sibMetadata = {
             ...(sibling.metadata || {}),
             ...(nextMetadata.agent_file_id ? {
@@ -1048,8 +1016,6 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
           await sibling.update(
             {
               status: nextStatus,
-              submission_status: nextSubStatus,
-              approval_status: nextApprStatus,
               completed_at: decision === 'approve' ? now : null,
               reviewed_by: reviewer_id ? Number(reviewer_id) : null,
               reviewed_at: now,
@@ -1068,10 +1034,8 @@ function buildClearedSignDocumentFields(targetRecord, talentId, baseMetadata) {
             actorType: reviewer_role === 'admin' ? 'admin' : 'agent',
             actorId: reviewer_id ? Number(reviewer_id) : null,
             actorName: reviewer_name,
-            previousSubmissionStatus: sibPrevSub,
-            newSubmissionStatus: nextSubStatus,
-            previousApprovalStatus: sibPrevAppr,
-            newApprovalStatus: nextApprStatus,
+            previousStatus: sibPrevStatus,
+            newStatus: nextStatus,
             comment: `Synced from "${record.title}": ${commentText}`,
             transaction: t,
           });
@@ -1282,8 +1246,6 @@ router.post('/:recordId/shoot-update', async (req, res) => {
     await record.update(
       {
         status: isComplete ? 'completed' : 'in_progress',
-        submission_status: isComplete ? 'approved' : 'in_progress',
-        approval_status: isComplete ? 'approved' : 'pending',
         completed_at: isComplete ? now : null,
         submission_data: shootDetails,
         metadata: {
@@ -1404,8 +1366,7 @@ router.post('/:recordId/provide-access', async (req, res) => {
     }
 
     const now = new Date();
-    const prevSubStatus = record.submission_status;
-    const prevApprStatus = record.approval_status;
+    const prevStatus = record.status;
     const wasProvided = Boolean(record.metadata?.access_provided_at);
     await record.update({
       submission_data: {
@@ -1430,10 +1391,8 @@ router.post('/:recordId/provide-access', async (req, res) => {
       actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
       actorId: reviewer.id ? Number(reviewer.id) : null,
       actorName: reviewer.name,
-      previousSubmissionStatus: prevSubStatus,
-      newSubmissionStatus: prevSubStatus,
-      previousApprovalStatus: prevApprStatus,
-      newApprovalStatus: prevApprStatus,
+      previousStatus: prevStatus,
+      newStatus: prevStatus,
       comment: wasProvided
         ? 'Information / session details updated by admin'
         : 'Information / session details provided by admin',
@@ -1523,7 +1482,7 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
       }
     }
 
-    if (record.approval_status === 'approved' || record.status === 'completed') {
+    if (record.status === 'approved' || record.status === 'completed') {
       await t.rollback();
       return res.status(400).json({ message: 'This step is already completed.' });
     }
@@ -1569,8 +1528,7 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
         return res.status(400).json({ message: `Please fill in: ${missing.map((f) => f.name).join(', ')}.` });
       }
       const nowInfo = new Date();
-      const prevSub = record.submission_status;
-      const prevAppr = record.approval_status;
+      const prevStatus = record.status;
       const wasProvided = Boolean(record.metadata?.access_provided_at);
       await record.update({
         submission_data: {
@@ -1594,10 +1552,8 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
         actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
         actorId: reviewer.id ? Number(reviewer.id) : null,
         actorName: reviewer.name,
-        previousSubmissionStatus: prevSub,
-        newSubmissionStatus: prevSub,
-        previousApprovalStatus: prevAppr,
-        newApprovalStatus: prevAppr,
+        previousStatus: prevStatus,
+        newStatus: prevStatus,
         comment: wasProvided ? 'Information / session details updated by admin' : 'Information / session details provided by admin',
         submissionSnapshot: { accessFields: cleanFields },
         transaction: t,
@@ -1641,8 +1597,7 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
       }
     }
     const now = new Date();
-    const prevSubStatus = record.submission_status;
-    const prevApprStatus = record.approval_status;
+    const prevStatus = record.status;
     let decision = body.decision ? String(body.decision) : null;
     if (!decision) {
       if (stepType === 'agent_approval') decision = 'approve';
@@ -1692,10 +1647,6 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
       }
     }
 
-    const nextSubStatus = isReject
-      ? (stepType === 'mark_attendance' ? 'rejected' : 'rejected')
-      : 'approved';
-    const nextApprStatus = isReject ? 'rejected' : 'approved';
     const nextStatus = isReject ? 'rejected' : 'completed';
     const attendanceOutcome = stepType === 'mark_attendance'
       ? (isReject ? 'not_attended' : 'attended')
@@ -1737,8 +1688,6 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
     await record.update(
       {
         status: nextStatus,
-        submission_status: nextSubStatus,
-        approval_status: nextApprStatus,
         completed_at: isApprove ? now : null,
         reviewed_by: reviewer.id ? Number(reviewer.id) : null,
         reviewed_at: now,
@@ -1759,10 +1708,8 @@ router.post('/:recordId/admin-action', upload.array('files', 10), async (req, re
       actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
       actorId: reviewer.id ? Number(reviewer.id) : null,
       actorName: reviewer.name,
-      previousSubmissionStatus: prevSubStatus,
-      newSubmissionStatus: nextSubStatus,
-      previousApprovalStatus: prevApprStatus,
-      newApprovalStatus: nextApprStatus,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
       comment: isReject
         ? String(body.rejection_reason || body.reason || body.notes || '').trim() || 'Marked not attended'
         : String(body.notes || body.reviewer_notes || '').trim() || (stepType === 'mark_attendance' ? 'Marked as attended' : 'Completed by agent'),
@@ -1928,8 +1875,6 @@ router.post('/:recordId/resource-files', upload.array('files', 20), async (req, 
           title: `${category}: ${f.originalname}`,
           description: `Uploaded by ${reviewer.name} for "${record.title}"`,
           status: 'approved',
-          submission_status: 'approved',
-          approval_status: 'approved',
           is_mandatory: false,
           file_path: f.filename,
           file_name: f.originalname,
@@ -1952,8 +1897,7 @@ router.post('/:recordId/resource-files', upload.array('files', 20), async (req, 
     }
 
     const shouldComplete = body.complete !== false && body.complete !== 'false';
-    const prevSubStatus = record.submission_status;
-    const prevApprStatus = record.approval_status;
+    const prevStatus = record.status;
     const isAgentOwned = getRecordActor(record) === 'agent';
     const updates = {
       metadata: {
@@ -1972,15 +1916,12 @@ router.post('/:recordId/resource-files', upload.array('files', 20), async (req, 
 
     if (shouldComplete) {
       updates.status = 'completed';
-      updates.submission_status = 'approved';
-      updates.approval_status = 'approved';
       updates.completed_at = now;
       updates.reviewed_by = reviewer.id ? Number(reviewer.id) : null;
       updates.reviewed_at = now;
       if (body.notes) updates.reviewer_notes = String(body.notes).trim();
     } else if (isAgentOwned) {
       updates.status = 'in_progress';
-      updates.submission_status = 'in_progress';
     }
 
     await record.update(updates, { transaction: t });
@@ -1992,10 +1933,8 @@ router.post('/:recordId/resource-files', upload.array('files', 20), async (req, 
       actorType: reviewer.role === 'admin' ? 'admin' : 'agent',
       actorId: reviewer.id ? Number(reviewer.id) : null,
       actorName: reviewer.name,
-      previousSubmissionStatus: prevSubStatus,
-      newSubmissionStatus: updates.submission_status || prevSubStatus,
-      previousApprovalStatus: prevApprStatus,
-      newApprovalStatus: updates.approval_status || prevApprStatus,
+      previousStatus: prevStatus,
+      newStatus: updates.status || prevStatus,
       comment: `Uploaded ${files.length} document(s): ${files.map((f) => f.originalname).join(', ')}`,
       submissionSnapshot: { attachments },
       transaction: t,

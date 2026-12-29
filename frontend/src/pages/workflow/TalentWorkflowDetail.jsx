@@ -369,8 +369,7 @@ export default function TalentWorkflowDetail() {
                                   groupedSections.map((grp, grpIdx) => {
                                     const completedInGroup = grp.items.filter(
                                       (p) =>
-                                        p.record?.approval_status === 'approved' ||
-                                        p.record?.approval_status === 'not_required' ||
+                                        p.record?.status === 'approved' ||
                                         p.record?.status === 'completed'
                                     ).length;
 
@@ -397,11 +396,13 @@ export default function TalentWorkflowDetail() {
                                           const isAgentApproval = proc.type === 'agent_approval';
                                           const isViewResources = proc.type === 'view_resources';
                                           const isCompletableAgentStep = isAgentProc && !isMarkAttendance && !isAssignAgent && !isAgentApproval;
-                                          const requiresApproval = rec
-                                            ? rec.approval_status !== 'not_required'
-                                            : Boolean(proc.settings?.needsAgentApproval ?? proc.settings?.requireAgentApproval ?? !['view_content', 'provide_access', 'view_resources', 'calendly', 'vimeo'].includes(proc.type));
+                                          const requiresApproval = Boolean(
+                                            proc.settings?.needsAgentApproval ??
+                                            proc.settings?.requireAgentApproval ??
+                                            !['view_content', 'provide_access', 'view_resources', 'calendly', 'vimeo'].includes(proc.type)
+                                          );
 
-                                          const procStatus = rec?.submission_status || (stage.journey_status === 'locked' ? 'locked' : 'assigned');
+                                          const procStatus = rec?.status || (stage.journey_status === 'locked' ? 'locked' : 'assigned');
                                           const procTone = PROCESS_STATUS_TONE[procStatus] || 'secondary';
                                           const accessFields =
                                             (Array.isArray(rec?.submission_data?.accessFields) && rec.submission_data.accessFields) ||
@@ -414,16 +415,16 @@ export default function TalentWorkflowDetail() {
                                           const isStepCompleteInGroup = (item) => {
                                             const r = item?.record;
                                             if (!r) return false;
-                                            if (r.approval_status === 'approved' || r.status === 'completed') return true;
+                                            if (r.status === 'approved' || r.status === 'completed') return true;
                                             if (['calendly', 'view_content', 'provide_access', 'view_resources', 'vimeo'].includes(item.type)) {
-                                              return r.submission_status === 'submitted' || r.submission_status === 'approved';
+                                              return r.status === 'submitted';
                                             }
                                             // Submission whose approval is delegated to the immediately following agent_approval step
                                             const itemIdxInGroup = grp.items.findIndex((other) => other.id === item.id);
                                             const nextItemInGroup = itemIdxInGroup >= 0 ? grp.items[itemIdxInGroup + 1] : null;
                                             if (
                                               ['sign_document', 'upload_files', 'complete_quiz', 'talent_confirmation'].includes(item.type)
-                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(r.submission_status)
+                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(r.status)
                                               && nextItemInGroup?.type === 'agent_approval'
                                             ) {
                                               return true;
@@ -434,7 +435,7 @@ export default function TalentWorkflowDetail() {
                                             procIdx > 0 && grp.items.slice(0, procIdx).some((prev) => !isStepCompleteInGroup(prev));
                                           const isOpen = Boolean(
                                             rec &&
-                                            rec.approval_status !== 'approved' &&
+                                            rec.status !== 'approved' &&
                                             rec.status !== 'completed' &&
                                             stage.journey_status === 'in_progress'
                                           );
@@ -471,12 +472,12 @@ export default function TalentWorkflowDetail() {
                                             !isDelegatedToStageApproval &&
                                             rec &&
                                             requiresApproval &&
-                                            ['submitted', 'pending_approval', 'resubmitted'].includes(rec.submission_status);
+                                            ['submitted', 'pending_approval', 'resubmitted'].includes(rec.status);
                                           const showLockedLabel =
                                             isLockedInGroup &&
                                             rec &&
                                             stage.journey_status === 'in_progress' &&
-                                            rec.approval_status !== 'approved' &&
+                                            rec.status !== 'approved' &&
                                             rec.status !== 'completed';
                                           const waitingForTalent =
                                             !isLockedInGroup &&
@@ -485,11 +486,11 @@ export default function TalentWorkflowDetail() {
                                             !canReview &&
                                             !canProvideAccess &&
                                             !canUploadResource &&
-                                            rec.approval_status !== 'approved' &&
+                                            rec.status !== 'approved' &&
                                             rec.status !== 'completed' &&
                                             !(
                                               isDelegatedToStageApproval
-                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(rec.submission_status)
+                                              && ['submitted', 'pending_approval', 'resubmitted'].includes(rec.status)
                                             );
                                           const canViewOnly =
                                             rec &&
@@ -507,7 +508,7 @@ export default function TalentWorkflowDetail() {
                                                     <span className="fw-semibold text-dark">{proc.title}</span>
                                                     <span className="badge badge-light fs-8 text-capitalize">{proc.type.replace(/_/g, ' ')}</span>
                                                     <Badge tone={procTone}>{procStatus.replace(/_/g, ' ')}</Badge>
-                                                    {rec?.approval_status === 'not_required' && (
+                                                    {!requiresApproval && rec?.status === 'completed' && (
                                                       <Badge tone="secondary">Auto-completed</Badge>
                                                     )}
                                                   </div>
@@ -601,17 +602,17 @@ export default function TalentWorkflowDetail() {
                                                     </div>
                                                   )}
 
-                                                  {rec?.rejection_reason && (rec.submission_status === 'rejected' || rec.approval_status === 'rejected') && (
+                                                  {rec?.rejection_reason && rec.status === 'rejected' && (
                                                     <div className="mt-2 p-2 rounded bg-light-danger text-danger fs-8">
                                                       <strong>Rejection Reason:</strong> {rec.rejection_reason}
                                                     </div>
                                                   )}
-                                                  {rec?.reviewer_notes && rec.submission_status === 'changes_requested' && (
+                                                  {rec?.reviewer_notes && rec.status === 'changes_requested' && (
                                                     <div className="mt-2 p-2 rounded bg-light-warning text-warning fs-8">
                                                       <strong>Changes Requested:</strong> {rec.reviewer_notes}
                                                     </div>
                                                   )}
-                                                  {rec?.metadata?.admin_notes && rec?.submission_status === 'approved' && (
+                                                  {rec?.metadata?.admin_notes && ['approved', 'completed'].includes(rec?.status) && (
                                                     <div className="mt-2 p-2 rounded bg-light fs-8">
                                                       <strong>Agent Notes:</strong> {rec.metadata.admin_notes}
                                                     </div>

@@ -20,12 +20,7 @@ function getBaseUrl(req) {
 
 function isProcessCompleted(rec) {
   if (!rec) return false;
-  return (
-    rec.approval_status === 'approved' ||
-    rec.approval_status === 'not_required' ||
-    rec.status === 'completed' ||
-    rec.status === 'approved'
-  );
+  return rec.status === 'completed' || rec.status === 'approved';
 }
 
 function countWorkflowProcesses(stagesForWf, stepsByStageId, stepsByOptionId, assignedOptions = {}) {
@@ -83,7 +78,7 @@ function computeTalentWorkflowSummary(talent, records, stagesForWf, stepsByStage
 
   stagesForWf.forEach((st, idx) => {
     const stRecs = actionByStageId.get(Number(st.id)) || [];
-    const mandatory = stRecs.filter((r) => r.is_mandatory !== false && r.submission_status !== 'cancelled');
+    const mandatory = stRecs.filter((r) => r.is_mandatory !== false && r.status !== 'cancelled');
     const isDone =
       (mandatory.length > 0 && mandatory.every(isProcessCompleted)) ||
       (currentIdx > idx && currentIdx >= 0);
@@ -104,11 +99,11 @@ function computeTalentWorkflowSummary(talent, records, stagesForWf, stepsByStage
   const completedProcesses = actionRecs.filter(isProcessCompleted).length;
 
   const pendingApprovals = actionRecs.filter(
-    (r) => PENDING_SUBMISSION_STATUSES.has(r.submission_status) && r.approval_status !== 'not_required'
+    (r) => PENDING_SUBMISSION_STATUSES.has(r.status)
   ).length;
 
   const rejectedCount = actionRecs.filter(
-    (r) => REJECTED_STATUSES.has(r.submission_status) || REJECTED_STATUSES.has(r.approval_status)
+    (r) => REJECTED_STATUSES.has(r.status)
   ).length;
 
   const activeActions = activeStage
@@ -152,9 +147,7 @@ function computeTalentWorkflowSummary(talent, records, stagesForWf, stepsByStage
   } else {
     const hasActivity = actionRecs.some(
       (a) =>
-        a.submission_status !== 'assigned' ||
-        a.status === 'in_progress' ||
-        a.status === 'completed'
+        a.status !== 'assigned' && a.status !== 'pending'
     );
     workflowStatus = hasActivity || completedSteps > 0 ? 'in_progress' : 'not_started';
   }
@@ -453,10 +446,10 @@ router.get('/:talentRef', async (req, res) => {
                 }
                 const isDelegated =
                   stageHasAgentApproval && step.type !== 'agent_approval' && step.type !== 'mark_attendance';
-                if (!isDelegated && PENDING_SUBMISSION_STATUSES.has(rec.submission_status) && rec.approval_status !== 'not_required') {
+                if (!isDelegated && PENDING_SUBMISSION_STATUSES.has(rec.status)) {
                   pendingApprovals += 1;
                 }
-                if (REJECTED_STATUSES.has(rec.submission_status) || REJECTED_STATUSES.has(rec.approval_status)) {
+                if (REJECTED_STATUSES.has(rec.status)) {
                   rejectedCount += 1;
                 }
               }
@@ -487,7 +480,7 @@ router.get('/:talentRef', async (req, res) => {
       workflowStatus = 'rejected';
     } else if (pendingApprovals > 0) {
       workflowStatus = 'pending_approval';
-    } else if (completedProcesses > 0 || completedSteps > 0 || records.some((r) => r.record_type === 'workflow_action' && r.submission_status !== 'assigned')) {
+    } else if (completedProcesses > 0 || completedSteps > 0 || records.some((r) => r.record_type === 'workflow_action' && r.status !== 'assigned' && r.status !== 'pending')) {
       workflowStatus = 'in_progress';
     }
 
@@ -511,8 +504,8 @@ router.get('/:talentRef', async (req, res) => {
         tag: a.actor_type,
         actor_name: a.actor_name || a.actor_type,
         record_id: a.record_id,
-        previous_submission_status: a.previous_submission_status,
-        new_submission_status: a.new_submission_status,
+        previous_status: a.previous_status,
+        new_status: a.new_status,
         created_at: a.created_at,
       })),
     ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));

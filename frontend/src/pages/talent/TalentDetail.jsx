@@ -727,9 +727,7 @@ export default function TalentDetail() {
               <div className="text-center text-muted py-5">No workflow actions assigned yet.</div>
             ) : (() => {
               const isActionCompleted = (w) => (
-                w.approval_status === 'approved'
-                || w.submission_status === 'approved'
-                || w.status === 'completed'
+                w.status === 'approved' || w.status === 'completed'
               );
               const inProgressActions = workflowActions.filter((w) => !isActionCompleted(w));
               const completedActions = workflowActions.filter(isActionCompleted);
@@ -764,7 +762,7 @@ export default function TalentDetail() {
                 const isViewResources = stepType === 'view_resources';
                 const isAssignAgentStep = stepType === 'assign_agent';
                 const isMarkAttendance = stepType === 'mark_attendance';
-                const isOpen = w.approval_status !== 'approved' && w.approval_status !== 'not_required' && w.status !== 'completed';
+                const isOpen = w.status !== 'approved' && w.status !== 'completed';
                 const accessFields = Array.isArray(w.submission_data?.accessFields) ? w.submission_data.accessFields : [];
                 const hasAccessValues = accessFields.some((f) => String(f?.value || '').trim() !== '');
                 const adminAttachments = Array.isArray(w.metadata?.attachments) ? w.metadata.attachments : [];
@@ -802,19 +800,19 @@ export default function TalentDetail() {
                         other.id !== w.id &&
                         (other.stage_id === w.stage_id || (w.journey_record_id && other.journey_record_id === w.journey_record_id)) &&
                         (other.step_type || other.step?.type || other.metadata?.step_type) !== 'agent_approval' &&
-                        ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(other.submission_status)
+                        ['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(other.status)
                     )
                   : null;
-                const isNoApproval = w.approval_status === 'not_required' || stepSettings.needsAgentApproval === false || stepSettings.requireAgentApproval === false;
-                const isAgentCompleted = isAgentApproval && (w.approval_status === 'approved' || w.status === 'completed');
-                const isAgentReady = isAgentApproval && !isAgentCompleted && siblingSubmission && ['submitted', 'pending_approval', 'resubmitted'].includes(siblingSubmission.submission_status);
+                const isNoApproval = stepSettings.needsAgentApproval === false || stepSettings.requireAgentApproval === false;
+                const isAgentCompleted = isAgentApproval && (w.status === 'approved' || w.status === 'completed');
+                const isAgentReady = isAgentApproval && !isAgentCompleted && siblingSubmission && ['submitted', 'pending_approval', 'resubmitted'].includes(siblingSubmission.status);
                 const needsAgentReview = isAgentApproval
                   ? (isOpen && Boolean(isAgentReady))
-                  : (!isAgentOwned && !delegatedToApprovalStep && !isNoApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(w.submission_status));
+                  : (!isAgentOwned && !delegatedToApprovalStep && !isNoApproval && ['submitted', 'pending_approval', 'resubmitted'].includes(w.status));
                 const needsAdminInfo = isProvideAccess && isOpen && !stepSettings.assignValuesNow && !hasAccessValues && !w.metadata?.access_provided_at;
                 const needsAdminUpload = isViewResources && stepActor !== 'agent' && isOpen && stepSettings.uploadFilesNow !== true && adminAttachments.length === 0 && !w.metadata?.admin_uploaded_at;
                 const needsAgentStepAction = isAgentOwned && !isAgentApproval && isOpen && !needsAgentReview;
-                const canViewOnly = !isAgentOwned && isNoApproval && ['submitted', 'approved'].includes(w.submission_status);
+                const canViewOnly = !isAgentOwned && isNoApproval && ['submitted', 'approved', 'completed'].includes(w.status);
                 const stageNameLower = String(w.stage?.name || w.metadata?.stage_name || '').toLowerCase();
                 const isShootAction = /testing|images pending|shoot/.test(stageNameLower) || /shoot|photographer/.test(String(w.title || '').toLowerCase());
                 const openAdminAction = (actionType) => {
@@ -847,22 +845,17 @@ export default function TalentDetail() {
                       )}
                       {needsAdminInfo && <div className="text-warning fs-8">Waiting for agency to provide details</div>}
                       {needsAdminUpload && <div className="text-warning fs-8">Waiting for agency to upload documents</div>}
-                      {w.rejection_reason && (w.submission_status === 'rejected' || w.approval_status === 'rejected') && (
+                      {w.rejection_reason && w.status === 'rejected' && (
                         <div className="text-danger fs-8">Rejected: {w.rejection_reason}</div>
                       )}
-                      {w.reviewer_notes && w.submission_status === 'changes_requested' && (
+                      {w.reviewer_notes && w.status === 'changes_requested' && (
                         <div className="text-warning fs-8">Changes requested: {w.reviewer_notes}</div>
                       )}
                     </td>
                     <td>{w.stage?.name || w.metadata?.stage_name || '—'}</td>
                     <td>
-                      <Badge tone={STATUS_TONE[w.submission_status] || 'secondary'}>
-                        {w.submission_status?.replace('_', ' ')}
-                      </Badge>
-                    </td>
-                    <td>
-                      <Badge tone={STATUS_TONE[w.approval_status] || 'secondary'}>
-                        {w.approval_status?.replace('_', ' ')}
+                      <Badge tone={STATUS_TONE[w.status] || 'secondary'}>
+                        {String(w.status || 'pending').replace(/_/g, ' ')}
                       </Badge>
                     </td>
                     <td>{formatDate(w.submitted_at)}</td>
@@ -984,8 +977,7 @@ export default function TalentDetail() {
                                   <tr className="text-start text-muted fw-bold fs-7 text-uppercase">
                                     <th>Action</th>
                                     <th>Stage</th>
-                                    <th>Submission Status</th>
-                                    <th>Approval Status</th>
+                                    <th>Status</th>
                                     <th>Submitted</th>
                                     <th className="text-end">Actions</th>
                                   </tr>
@@ -1194,7 +1186,7 @@ export default function TalentDetail() {
                                   <span className="text-muted fs-8">
                                     {(() => {
                                       const stActions = workflowActions.filter((w) => Number(w.stage_id) === Number(stage.stage_id));
-                                      const done = stActions.filter((w) => ['approved', 'not_required'].includes(w.approval_status) || ['completed', 'approved'].includes(w.status)).length;
+                                      const done = stActions.filter((w) => ['completed', 'approved'].includes(w.status)).length;
                                       return stActions.length > 0
                                         ? `${done} of ${stActions.length} processes completed`
                                         : 'Unlocks automatically when previous stage completes';

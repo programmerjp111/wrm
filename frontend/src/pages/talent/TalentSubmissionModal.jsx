@@ -12,7 +12,7 @@ export default function TalentSubmissionModal({ open, record, talentId, onClose,
   const [error, setError] = useState('');
 
   const isLocked =
-    record?.approval_status === 'approved' && !record?.metadata?.allow_edit_after_approval;
+    ['approved', 'completed'].includes(record?.status) && !record?.metadata?.allow_edit_after_approval;
 
   useEffect(() => {
     if (!open || !record) return;
@@ -84,7 +84,7 @@ export default function TalentSubmissionModal({ open, record, talentId, onClose,
             <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={submitting}>
               {submitting
                 ? 'Submitting…'
-                : record?.submission_status === 'rejected' || record?.submission_status === 'changes_requested'
+                : record?.status === 'rejected' || record?.status === 'changes_requested'
                   ? 'Resubmit for Approval'
                   : 'Submit for Approval'}
             </button>
@@ -97,9 +97,8 @@ export default function TalentSubmissionModal({ open, record, talentId, onClose,
           {error && <div className="alert alert-danger py-2 px-3 fs-7 mb-0">{error}</div>}
 
           <div className="d-flex align-items-center gap-2 flex-wrap">
-            <Badge tone="primary">{record.submission_status?.replace('_', ' ')}</Badge>
-            <Badge tone={record.approval_status === 'approved' ? 'success' : record.approval_status === 'rejected' ? 'danger' : 'warning'}>
-              Approval: {record.approval_status?.replace('_', ' ')}
+            <Badge tone={['approved', 'completed'].includes(record.status) ? 'success' : record.status === 'rejected' ? 'danger' : 'warning'}>
+              {String(record.status || 'pending').replace(/_/g, ' ')}
             </Badge>
             {record.is_mandatory && <Badge tone="info">Mandatory</Badge>}
           </div>

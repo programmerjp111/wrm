@@ -256,9 +256,7 @@ async function createTalentEmbeddedSignUrl({ talentId, recordId, stepId }) {
 
   const { clientId } = getDropboxSignConfig();
 
-  const isResubmission =
-    ['rejected', 'changes_requested'].includes(record.submission_status) ||
-    ['rejected', 'changes_requested'].includes(record.approval_status);
+  const isResubmission = ['rejected', 'changes_requested'].includes(record.status);
 
   // Reuse existing signature_id for this talent + template if available (never reuse after rejection/changes_requested)
   const existingSigId = record.metadata?.signature_id || record.submission_data?.signature_id || null;

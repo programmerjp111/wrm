@@ -312,8 +312,8 @@ export default function AdminActionModal({
             </div>
             <div className="d-flex align-items-center gap-2 mt-2 flex-wrap">
               <Badge tone="primary">{String(actor) === 'agent' ? 'Admin / Agent Action' : 'Talent Step'}</Badge>
-              <Badge tone={record.approval_status === 'approved' ? 'success' : record.approval_status === 'rejected' ? 'danger' : 'warning'}>
-                {String(record.approval_status || 'pending').replace(/_/g, ' ')}
+              <Badge tone={['approved', 'completed'].includes(record.status) ? 'success' : record.status === 'rejected' ? 'danger' : 'warning'}>
+                {String(record.status || 'pending').replace(/_/g, ' ')}
               </Badge>
             </div>
             {record.description && (

@@ -577,7 +577,7 @@ router.put('/:id', async (req, res) => {
         const existingRecs = await TalentRecord.findAll({
           where: { talent_id: row.id, stage_id: stageId, record_type: 'workflow_action' },
         });
-        const hasActivity = existingRecs.some((r) => r.submission_status !== 'assigned');
+        const hasActivity = existingRecs.some((r) => r.status !== 'assigned' && r.status !== 'pending');
         if (!hasActivity && existingRecs.length > 0) {
           await TalentRecord.destroy({
             where: { talent_id: row.id, stage_id: stageId, record_type: 'workflow_action' },

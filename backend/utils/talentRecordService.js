@@ -8,24 +8,18 @@ const { sendTemplatedEmail } = require('./mailer');
 
 const ALLOWED_RECORD_TYPES = ['task', 'journey', 'file', 'activity', 'workflow_action'];
 
-const SUBMISSION_STATUSES = [
+const WORKFLOW_STATUSES = [
   'assigned',
+  'pending',
   'in_progress',
   'submitted',
   'pending_approval',
   'approved',
+  'completed',
   'rejected',
   'changes_requested',
   'resubmitted',
   'cancelled',
-];
-
-const APPROVAL_STATUSES = [
-  'not_required',
-  'pending',
-  'approved',
-  'rejected',
-  'changes_requested',
 ];
 
 const NO_APPROVAL_STEP_TYPES = new Set([
@@ -73,7 +67,7 @@ async function findImmediatePreviousStep(step, { transaction = null } = {}) {
 }
 
 const TALENT_SUBMISSION_STEP_TYPES = ['sign_document', 'upload_files', 'complete_quiz', 'talent_confirmation'];
-const TERMINAL_TALENT_SUBMISSION_STATUSES = ['submitted', 'pending_approval', 'resubmitted', 'approved'];
+const TERMINAL_TALENT_SUBMISSION_STATUSES = ['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'];
 
 /**
  * Single source of truth for a record's workflow-level status, used by the
@@ -90,30 +84,28 @@ function deriveRecordWorkflowState(record, {
   waitingForTalentSubmission = false,
 } = {}) {
   if (!record) return 'not_created';
-  const sub = record.submission_status || 'assigned';
-  const appr = record.approval_status || 'pending';
-  const status = record.status || 'pending';
+  const status = record.status || 'assigned';
 
   if (isLocked) return 'locked';
   if (waitingForAdmin) return 'waiting_for_admin';
   if (waitingForTalentSubmission) return 'waiting_for_talent';
-  if (appr === 'changes_requested' || sub === 'changes_requested') return 'changes_requested';
-  if (appr === 'rejected' || sub === 'rejected') return 'rejected';
-  if (appr === 'approved' || appr === 'not_required' || status === 'completed' || status === 'approved') {
+  if (status === 'changes_requested') return 'changes_requested';
+  if (status === 'rejected') return 'rejected';
+  if (status === 'completed' || status === 'approved') {
     return 'completed';
   }
   const stepType = record.metadata?.step_type || record.step_type || null;
   const actor = record.metadata?.actor || record.actor || null;
   const isAgentStep = actor === 'agent' || stepType === 'agent_approval' || stepType === 'mark_attendance';
-  if (isAgentStep && appr === 'pending') {
+  if (isAgentStep && (status === 'pending' || status === 'assigned')) {
     // Agent-owned approval/attendance step that is open and its talent submission
     // is already in: waiting on the agent decision.
     return 'pending_approval';
   }
-  if (['submitted', 'pending_approval', 'resubmitted'].includes(sub)) {
+  if (['submitted', 'pending_approval', 'resubmitted'].includes(status)) {
     return 'pending_approval';
   }
-  if (status === 'in_progress' || sub === 'in_progress') return 'in_progress';
+  if (status === 'in_progress') return 'in_progress';
   return 'assigned';
 }
 
@@ -163,8 +155,7 @@ async function findLinkedSubmissionRecord(approvalRecord, { prevStep = null, tra
 async function isApprovalAwaitingTalentSubmission(approvalRecord, { prevStep = undefined, transaction = null } = {}) {
   const stepType = approvalRecord?.metadata?.step_type || null;
   if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
-  const completed = approvalRecord?.approval_status === 'approved'
-    || approvalRecord?.status === 'completed'
+  const completed = approvalRecord?.status === 'completed'
     || approvalRecord?.status === 'approved';
   if (completed) return false;
   if (approvalRecord?.metadata?.source_record_id || approvalRecord?.metadata?.auto_completed_from_record_id) {
@@ -184,7 +175,7 @@ async function isApprovalAwaitingTalentSubmission(approvalRecord, { prevStep = u
   }
   const source = await findLinkedSubmissionRecord(approvalRecord, { prevStep: previous, transaction });
   if (!source) return true;
-  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(source.submission_status);
+  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(source.status);
 }
 
 async function stepRequiresApproval(record) {
@@ -239,9 +230,9 @@ const AUTO_COMPLETE_ON_SUBMIT_TYPES = new Set([
 function isStepRecordComplete(rec, stepTypeOverride = null) {
   if (!rec) return false;
   const type = stepTypeOverride || rec.step_type || rec.metadata?.step_type || rec.step?.type || null;
-  if (rec.approval_status === 'approved' || rec.status === 'completed') return true;
+  if (rec.status === 'approved' || rec.status === 'completed') return true;
   if (AUTO_COMPLETE_ON_SUBMIT_TYPES.has(type)) {
-    return rec.submission_status === 'submitted' || rec.submission_status === 'approved';
+    return rec.status === 'submitted';
   }
   return false;
 }
@@ -371,13 +362,11 @@ async function activateSiblingAgentApproval(
 
   const nextType = immediateNext?.metadata?.step_type || immediateNext?.step?.type || null;
   if (!targetTypes.includes(nextType)) return [];
-  if (immediateNext.approval_status === 'approved' || immediateNext.status === 'completed') return [];
+  if (immediateNext.status === 'approved' || immediateNext.status === 'completed') return [];
 
   await immediateNext.update(
     {
-      status: 'pending',
-      submission_status: isResubmission ? 'resubmitted' : 'pending_approval',
-      approval_status: 'pending',
+      status: isResubmission ? 'resubmitted' : 'pending_approval',
       rejection_reason: null,
       reviewer_notes: null,
       reviewed_by: null,
@@ -403,10 +392,8 @@ async function createAuditEntry({
   actorType = 'system',
   actorId = null,
   actorName = null,
-  previousSubmissionStatus = null,
-  newSubmissionStatus = null,
-  previousApprovalStatus = null,
-  newApprovalStatus = null,
+  previousStatus = null,
+  newStatus = null,
   comment = null,
   submissionSnapshot = null,
   transaction = null,
@@ -419,10 +406,8 @@ async function createAuditEntry({
       actor_type: actorType,
       actor_id: actorId,
       actor_name: actorName,
-      previous_submission_status: previousSubmissionStatus,
-      new_submission_status: newSubmissionStatus,
-      previous_approval_status: previousApprovalStatus,
-      new_approval_status: newApprovalStatus,
+      previous_status: previousStatus,
+      new_status: newStatus,
       comment,
       submission_snapshot: submissionSnapshot,
     },
@@ -657,9 +642,7 @@ async function spawnStageWorkflowActions(talent, stageOrObj, { phaseName = null,
         record_type: 'workflow_action',
         title: step.title,
         description: step.content || null,
-        status: 'pending',
-        submission_status: 'assigned',
-        approval_status: 'pending',
+        status: 'assigned',
         is_mandatory: true,
         priority: 'medium',
         assigned_to: stepAgentId,
@@ -689,8 +672,7 @@ async function spawnStageWorkflowActions(talent, stageOrObj, { phaseName = null,
       actorType: 'system',
       actorId: createdBy,
       actorName: 'System',
-      newSubmissionStatus: 'assigned',
-      newApprovalStatus: 'pending',
+      newStatus: 'assigned',
       comment: `Workflow action assigned for stage "${stageTitle}"`,
       transaction,
     });
@@ -865,8 +847,7 @@ async function checkAndAdvanceJourneyStage(talent, stageIdOrJourneyId, { actorId
       stage_id: stageId,
       record_type: { [Op.in]: ['workflow_action', 'task'] },
       is_mandatory: true,
-      approval_status: { [Op.notIn]: ['approved', 'not_required'] },
-      submission_status: { [Op.ne]: 'cancelled' },
+      status: { [Op.notIn]: ['approved', 'completed', 'cancelled'] },
     },
     transaction,
   });
@@ -944,14 +925,10 @@ async function buildDerivedJourney(talent, actionRecords = null) {
 
   return ordered.map(({ stage, phase }, idx) => {
     const stageRecs = byStageId.get(Number(stage.id)) || [];
-    const mandatoryRecs = stageRecs.filter((r) => r.is_mandatory !== false && r.submission_status !== 'cancelled');
+    const mandatoryRecs = stageRecs.filter((r) => r.is_mandatory !== false && r.status !== 'cancelled');
     const allDone =
       mandatoryRecs.length > 0 &&
-      mandatoryRecs.every(
-        (r) =>
-          ['approved', 'not_required'].includes(r.approval_status) ||
-          ['completed', 'approved'].includes(r.status)
-      );
+      mandatoryRecs.every((r) => ['completed', 'approved'].includes(r.status));
 
     let status = 'locked';
     if (allDone || (currentIdx > idx && currentIdx >= 0)) {
@@ -1005,8 +982,6 @@ async function summarizeTalentRecords(talent) {
       'stage_id',
       'record_type',
       'status',
-      'submission_status',
-      'approval_status',
       'is_mandatory',
       'metadata',
       'start_date',
@@ -1045,17 +1020,16 @@ async function summarizeTalentRecords(talent) {
 
     if (
       !hiddenSourceIds.has(Number(r.id)) &&
-      (r.submission_status === 'pending_approval' || r.submission_status === 'submitted' || r.submission_status === 'resubmitted') &&
-      r.approval_status !== 'not_required'
+      (r.status === 'pending_approval' || r.status === 'submitted' || r.status === 'resubmitted')
     ) {
       counts.pending_approval += 1;
     }
 
     if (r.record_type === 'task' || r.record_type === 'workflow_action') {
       actionRecs.push(r);
-      if (r.approval_status === 'approved' || r.approval_status === 'not_required' || r.status === 'completed' || r.status === 'approved') {
+      if (r.status === 'completed' || r.status === 'approved') {
         tasksCompleted += 1;
-      } else if (r.submission_status !== 'cancelled') {
+      } else if (r.status !== 'cancelled') {
         tasksPending += 1;
       }
     }
@@ -1116,8 +1090,6 @@ async function logTalentActivity(
       title,
       description,
       status: 'logged',
-      submission_status: 'approved',
-      approval_status: 'not_required',
       is_mandatory: false,
       priority: 'medium',
       start_date: now,
@@ -1166,8 +1138,7 @@ function computeGroupLockMap(stepsList, recordsByStepId) {
 
 module.exports = {
   ALLOWED_RECORD_TYPES,
-  SUBMISSION_STATUSES,
-  APPROVAL_STATUSES,
+  WORKFLOW_STATUSES,
   stepRequiresApproval,
   isStepRecordComplete,
   deriveRecordWorkflowState,

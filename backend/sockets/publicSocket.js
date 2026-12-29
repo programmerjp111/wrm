@@ -86,8 +86,6 @@ function registerPublicSocket(io) {
           status,
           updated_by: completed_by !== undefined ? completed_by : task.updated_by,
           completed_at: isTerminal ? new Date() : null,
-          submission_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'assigned',
-          approval_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending',
           submission_data: outcome_data !== undefined ? outcome_data : task.submission_data,
         });
 

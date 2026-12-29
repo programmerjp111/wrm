@@ -55,26 +55,6 @@ const TalentRecord = sequelize.define('TalentRecord', {
     allowNull: false,
     defaultValue: 'pending',
   },
-  submission_status: {
-    type: DataTypes.ENUM(
-      'assigned',
-      'in_progress',
-      'submitted',
-      'pending_approval',
-      'approved',
-      'rejected',
-      'changes_requested',
-      'resubmitted',
-      'cancelled'
-    ),
-    allowNull: false,
-    defaultValue: 'assigned',
-  },
-  approval_status: {
-    type: DataTypes.ENUM('not_required', 'pending', 'approved', 'rejected', 'changes_requested'),
-    allowNull: false,
-    defaultValue: 'pending',
-  },
   is_mandatory: {
     type: DataTypes.BOOLEAN,
     allowNull: false,

@@ -109,9 +109,7 @@ async function ensureTasksForSteps({
       record_type: 'task',
       title: step.title,
       description: step.content || (stage ? `${stage.name}${step.group_name ? ` · ${step.group_name}` : ''}` : null),
-      status: 'pending',
-      submission_status: 'assigned',
-      approval_status: 'pending',
+      status: 'assigned',
       assigned_to: stage?.agent_id || null,
       due_date: computeDueDate(stage),
       metadata: {
@@ -176,9 +174,7 @@ async function autoCreateApprovalTaskIfNeeded(record) {
     description: talentName
       ? `${talentName} completed "${record.title}" and is awaiting approval.`
       : `Talent completed "${record.title}" and is awaiting approval.`,
-    status: 'pending',
-    submission_status: 'pending_approval',
-    approval_status: 'pending',
+    status: 'pending_approval',
     assigned_to: record.assigned_to || null,
     due_date: record.due_date || null,
     metadata: {

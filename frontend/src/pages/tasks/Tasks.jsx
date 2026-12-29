@@ -241,7 +241,7 @@ export default function Tasks() {
               {!loading && tasks.map((t) => {
                 const meta = CATEGORY_META[t.ui_category] || CATEGORY_META.agent_actions;
                 const due = formatDue(t.due_date);
-                const statusMeta = STATUS_META[t.submission_status] || STATUS_META.pending;
+                const statusMeta = STATUS_META[t.status] || STATUS_META.pending;
                 const isCompletedTask = t.ui_category === 'completed';
                 const isApprovalSubmission = t.category === 'approvals';
                 const canAct = !isCompletedTask && t.admin_action_required && !t.locked;
@@ -386,8 +386,8 @@ export default function Tasks() {
                 {CATEGORY_META[selectedTask.ui_category]?.label || selectedTask.category}
               </Badge>
               <Badge tone="info">{String(selectedTask.step_type || '').replace(/_/g, ' ')}</Badge>
-              <Badge tone={STATUS_META[selectedTask.submission_status]?.tone || 'warning'}>
-                {STATUS_META[selectedTask.submission_status]?.label || selectedTask.submission_status}
+              <Badge tone={STATUS_META[selectedTask.status]?.tone || 'warning'}>
+                {STATUS_META[selectedTask.status]?.label || selectedTask.status}
               </Badge>
             </div>
 

@@ -50,7 +50,7 @@ export default function WorkflowApprovals() {
   const [filters, setFilters] = useState({
     talent_id: '',
     workflow_id: '',
-    submission_status: 'pending_review',
+    status: 'pending_review',
     date_from: '',
     date_to: '',
     search: '',
@@ -65,8 +65,8 @@ export default function WorkflowApprovals() {
       if (isAgent && user?.id) params.set('agent_id', user.id);
       if (filters.talent_id) params.set('talent_id', filters.talent_id);
       if (filters.workflow_id) params.set('workflow_id', filters.workflow_id);
-      if (filters.submission_status && filters.submission_status !== 'all') {
-        params.set('submission_status', filters.submission_status);
+      if (filters.status && filters.status !== 'all') {
+        params.set('status', filters.status);
       }
       if (filters.date_from) params.set('date_from', filters.date_from);
       if (filters.date_to) params.set('date_to', filters.date_to);
@@ -171,8 +171,8 @@ export default function WorkflowApprovals() {
             <div className="col-md-2">
               <select
                 className="form-select form-select-sm"
-                value={filters.submission_status}
-                onChange={(e) => setFilters((f) => ({ ...f, submission_status: e.target.value }))}
+                value={filters.status}
+                onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
               >
                 <option value="all">All statuses</option>
                 <option value="pending_review">Pending Review</option>
@@ -229,8 +229,7 @@ export default function WorkflowApprovals() {
                     <th>Workflow / Stage</th>
                     <th>Task / Action</th>
                     <th>Submitted</th>
-                    <th>Submission Status</th>
-                    <th>Approval Status</th>
+                    <th>Status</th>
                     <th>Agent</th>
                     <th className="text-end">Review</th>
                   </tr>
@@ -249,13 +248,13 @@ export default function WorkflowApprovals() {
                     const isReviewAction = s.admin_action_type
                       ? s.admin_action_type === 'review_approval'
                       : (isAgentApprovalStep
-                        || (!isAgentOwnedStep && ['submitted', 'pending_approval', 'resubmitted'].includes(s.submission_status)));
+                        || (!isAgentOwnedStep && ['submitted', 'pending_approval', 'resubmitted'].includes(s.status)));
                     const adminActionable = s.admin_actionable !== undefined
                       ? s.admin_actionable
                       : (s.admin_action_required !== undefined
                         ? s.admin_action_required
                         : (isReviewAction
-                          || (isAgentOwnedStep && s.approval_status !== 'approved' && s.status !== 'completed')));
+                          || (isAgentOwnedStep && !['approved', 'completed'].includes(s.status))));
                     const actionLabel = s.admin_action_label
                       || (isAttendanceStep
                         ? 'Mark Attendance'
@@ -293,13 +292,8 @@ export default function WorkflowApprovals() {
                         </td>
                         <td>{formatDate(s.submitted_at)}</td>
                         <td>
-                          <Badge tone={STATUS_TONE[s.submission_status] || 'secondary'}>
-                            {s.submission_status?.replace('_', ' ')}
-                          </Badge>
-                        </td>
-                        <td>
-                          <Badge tone={STATUS_TONE[s.approval_status] || 'secondary'}>
-                            {s.approval_status?.replace('_', ' ')}
+                          <Badge tone={STATUS_TONE[s.status] || 'secondary'}>
+                            {String(s.status || 'pending').replace(/_/g, ' ')}
                           </Badge>
                         </td>
                         <td>{agentName}</td>
@@ -320,7 +314,7 @@ export default function WorkflowApprovals() {
                             </button>
                           ) : (
                             <span className="text-muted fs-8">
-                              {s.approval_status === 'approved' || s.status === 'completed'
+                              {['approved', 'completed'].includes(s.status)
                                 ? 'Completed'
                                 : s.locked && s.blocked_by_step
                                   ? `Blocked — complete "${s.blocked_by_step.title}" first`

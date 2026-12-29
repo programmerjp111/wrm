@@ -58,8 +58,7 @@ router.get('/', async (req, res) => {
     const { category, actor, status, talent_id, agent_id, stage_id, workflow_id } = req.query;
     const where = {
       record_type: { [Op.in]: ['task', 'workflow_action'] },
-      submission_status: { [Op.in]: ['submitted', 'pending_approval', 'resubmitted'] },
-      approval_status: 'pending',
+      status: { [Op.in]: ['submitted', 'pending_approval', 'resubmitted'] },
     };
 
     if (status) where.status = status;
@@ -191,9 +190,7 @@ router.post('/', async (req, res) => {
       record_type: 'task',
       title,
       description,
-      status,
-      submission_status: status === 'completed' ? 'approved' : 'assigned',
-      approval_status: status === 'completed' ? 'approved' : 'pending',
+      status: status || 'assigned',
       assigned_to: agent_id ? Number(agent_id) : null,
       due_date,
       metadata: {
@@ -233,16 +230,6 @@ router.put('/:id', async (req, res) => {
       updates.status = status;
       const isTerminal = ['completed', 'approved', 'rejected'].includes(status);
       updates.completed_at = isTerminal ? new Date() : null;
-      if (status === 'completed' || status === 'approved') {
-        updates.submission_status = 'approved';
-        updates.approval_status = 'approved';
-      } else if (status === 'rejected') {
-        updates.submission_status = 'rejected';
-        updates.approval_status = 'rejected';
-      } else {
-        updates.submission_status = 'assigned';
-        updates.approval_status = 'pending';
-      }
     }
 
     await record.update(updates);
@@ -273,8 +260,6 @@ router.patch('/:id/status', async (req, res) => {
       status,
       updated_by: completed_by !== undefined ? completed_by : record.updated_by,
       completed_at: isTerminal ? new Date() : null,
-      submission_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'assigned',
-      approval_status: status === 'completed' || status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending',
       submission_data: outcome_data !== undefined ? outcome_data : record.submission_data,
     });
 

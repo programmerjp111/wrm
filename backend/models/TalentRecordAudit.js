@@ -36,22 +36,12 @@ const TalentRecordAudit = sequelize.define('TalentRecordAudit', {
     allowNull: true,
     defaultValue: null,
   },
-  previous_submission_status: {
+  previous_status: {
     type: DataTypes.STRING(50),
     allowNull: true,
     defaultValue: null,
   },
-  new_submission_status: {
-    type: DataTypes.STRING(50),
-    allowNull: true,
-    defaultValue: null,
-  },
-  previous_approval_status: {
-    type: DataTypes.STRING(50),
-    allowNull: true,
-    defaultValue: null,
-  },
-  new_approval_status: {
+  new_status: {
     type: DataTypes.STRING(50),
     allowNull: true,
     defaultValue: null,

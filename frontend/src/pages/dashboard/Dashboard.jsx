@@ -219,7 +219,7 @@ export default function Dashboard() {
 
     const [wfRes, apprRes, adminRes, unreadRes] = await Promise.allSettled([
       getJson(withScope('/api/talent-workflows')),
-      getJson(withScope('/api/workflow-approvals?submission_status=pending_review&limit=8')),
+      getJson(withScope('/api/workflow-approvals?status=pending_review&limit=8')),
       getJson(withScope('/api/admin-tasks?status=all&limit=500')),
       user?.id
         ? getJson(`/api/messages/unread-count/${encodeURIComponent(user.id)}?receiver_type=${encodeURIComponent(user.type || 'agent')}`)
@@ -571,7 +571,7 @@ export default function Dashboard() {
                     derived.pendingApprovals.map((item) => {
                       const isReviewAction = !item.admin_action_type || item.admin_action_type === 'review_approval';
                       const due = dueInfo(item.due_date);
-                      const statusTone = APPROVAL_STATUS_TONE[item.submission_status] || 'secondary';
+                      const statusTone = APPROVAL_STATUS_TONE[item.status] || 'secondary';
                       return (
                         <div
                           key={item.id}
@@ -586,7 +586,7 @@ export default function Dashboard() {
                             </div>
                           </div>
                           <div className="d-none d-md-flex flex-column align-items-end gap-1">
-                            <Badge tone={statusTone}>{String(item.submission_status || 'pending').replace(/_/g, ' ')}</Badge>
+                            <Badge tone={statusTone}>{String(item.status || 'pending').replace(/_/g, ' ')}</Badge>
                             {due && <span className={`fs-8 fw-semibold text-${due.tone}`}>{due.text}</span>}
                           </div>
                           <button

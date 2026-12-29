@@ -51,8 +51,6 @@ function isApprovalWaiting(recordRow, prevStep, recordsByStepId, stepMeta = null
   const stepType = recordRow.metadata?.step_type || stepMeta?.type || null;
   if (!['agent_approval', 'mark_attendance'].includes(stepType)) return false;
   if (
-    recordRow.approval_status === 'approved' ||
-    recordRow.approval_status === 'not_required' ||
     recordRow.status === 'completed' ||
     recordRow.status === 'approved'
   ) {
@@ -65,7 +63,7 @@ function isApprovalWaiting(recordRow, prevStep, recordsByStepId, stepMeta = null
   if (!TALENT_SUBMISSION_STEP_TYPES.includes(prevStep.type)) return false;
   const prevRec = recordsByStepId.get(Number(prevStep.id)) || null;
   if (!prevRec) return true;
-  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(prevRec.submission_status);
+  return !TERMINAL_TALENT_SUBMISSION_STATUSES.includes(prevRec.status);
 }
 
 function parseJsonField(val, fallback) {
@@ -419,12 +417,11 @@ function formatStepRecord(record, baseUrl, stepMeta = null) {
   const isAgentStep = raw.step_type === 'agent_approval' || stepMeta?.actor === 'agent';
   const actor = isAgentStep ? 'agent' : 'talent';
   const isSubmittedOrApproved =
-    raw.approval_status === 'approved' ||
-    ['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(raw.submission_status);
+    ['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(raw.status);
   const canTalentSubmit = !isAgentStep && !isSubmittedOrApproved;
   const isReadOnly =
     isAgentStep ||
-    (keepOpenAfterComplete && (raw.status === 'completed' || raw.approval_status === 'approved'));
+    (keepOpenAfterComplete && (raw.status === 'completed' || raw.status === 'approved'));
 
   return {
     id: raw.id,
@@ -443,8 +440,6 @@ function formatStepRecord(record, baseUrl, stepMeta = null) {
     waiting_for_talent_submission: false,
     can_admin_act: false,
     status: raw.status,
-    submission_status: raw.submission_status,
-    approval_status: raw.approval_status,
     is_mandatory: Boolean(raw.is_mandatory),
     due_date: raw.due_date ?? null,
     submitted_at: raw.submitted_at ?? null,
@@ -494,7 +489,7 @@ function formatStep(stepRow, ctx) {
 
   const record = formatStepRecord(recordRow, ctx.baseUrl, raw);
   if (record) {
-    record.waiting_for_admin = Boolean(waitingForAdmin && record.submission_status === 'assigned');
+    record.waiting_for_admin = Boolean(waitingForAdmin && (record.status === 'assigned' || record.status === 'pending'));
     if (record.waiting_for_admin) record.can_talent_submit = false;
     if (recordRow) {
       record.access_provided_at = recMeta.access_provided_at || null;
@@ -511,7 +506,6 @@ function formatStep(stepRow, ctx) {
       record.can_admin_act = false;
     } else if (record.step_type === 'agent_approval' || record.step_type === 'mark_attendance') {
       record.can_admin_act = Boolean(
-        record.approval_status !== 'approved' &&
         record.status !== 'completed' &&
         record.status !== 'approved' &&
         raw.actor === 'agent' &&
@@ -954,7 +948,7 @@ async function buildFlatTalentRecords({ talentRow, workflowTree, baseUrl = '' })
     where: {
       talent_id: talentRow.id,
       record_type: { [Op.in]: ['workflow_action', 'task'] },
-      submission_status: { [Op.ne]: 'cancelled' },
+      status: { [Op.ne]: 'cancelled' },
     },
     include: [
       { model: Step, as: 'step', attributes: ['id', 'type', 'actor', 'option_id', 'group_name', 'sort_order', 'stage_id', 'title'] },
@@ -973,7 +967,7 @@ async function buildFlatTalentRecords({ talentRow, workflowTree, baseUrl = '' })
       stepActor !== 'agent' && (
         (stepType === 'provide_access' && !raw.metadata?.access_provided_at && !Array.isArray(raw.submission_data?.accessFields))
         || (stepType === 'view_resources' && !raw.metadata?.admin_uploaded_at && !(raw.metadata?.attachments?.length > 0) && raw.metadata?.settings?.uploadFilesNow !== true)
-      ) && raw.submission_status === 'assigned'
+      ) && (raw.status === 'assigned' || raw.status === 'pending')
     );
     const waitingForTalentSubmission = treeRec ? Boolean(treeRec.waiting_for_talent_submission) : false;
     const isLocked = treeRec ? Boolean(treeRec.is_locked) : false;
@@ -1008,13 +1002,11 @@ async function buildFlatTalentRecords({ talentRow, workflowTree, baseUrl = '' })
         stepActor !== 'agent'
         && !isLocked
         && !waitingForAdmin
-        && !['approved'].includes(raw.approval_status)
-        && !['submitted', 'pending_approval', 'resubmitted', 'approved'].includes(raw.submission_status)
+        && !['submitted', 'pending_approval', 'resubmitted', 'approved', 'completed'].includes(raw.status)
       ),
       can_admin_act: treeRec ? Boolean(treeRec.can_admin_act) : (
         stepActor === 'agent'
         && !waitingForTalentSubmission
-        && raw.approval_status !== 'approved'
         && raw.status !== 'completed'
         && raw.status !== 'approved'
       ),
