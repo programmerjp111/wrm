@@ -627,6 +627,28 @@
         defaultPayload: {}
       },
       {
+        id: 'photographers_get',
+        module: 'TALENT WORKFLOW',
+        kind: 'EVENT',
+        scope: 'PRIVATE',
+        tagClass: 'tag-private',
+        name: 'photographers:get',
+        shortLabel: 'photographers:get (Photographers & Details)',
+        target: 'Namespace: /talent',
+        description: 'Returns photographers from tbl_photographers with full profile_photo_url, resource_url, style (tbl_photographer_styles), packages (tbl_photographer_packages with photo_url), and gallery (tbl_photographer_galleries with image_url).',
+        callout:
+          '<b>Auth required:</b> Connect to <code>/talent</code> using talent <code>access_token</code>.<br>' +
+          '<b>Response:</b> Ack callback &amp; <code>photographers:get:response</code> with <code>{ success: true, count, data }</code>.<br>' +
+          '<b>Alias:</b> <code>photographer:get</code>',
+        fields: [
+          { name: 'photographer_id', type: 'number', required: false, values: 'e.g. 1', note: 'Optional single photographer ID filter' },
+          { name: 'type', type: 'enum', required: false, values: '"represented" | "out_of_town"', note: 'Optional photographer type filter' },
+          { name: 'photographer_style_id', type: 'number', required: false, values: 'e.g. 2', note: 'Optional photographer style ID filter' },
+          { name: 'search', type: 'string', required: false, values: 'e.g. "john"', note: 'Optional case-insensitive search on name, email, or instagram' }
+        ],
+        defaultPayload: {}
+      },
+      {
         id: 'talent_login',
         module: 'TALENT AUTH',
         kind: 'HTTP POST',
@@ -1287,6 +1309,7 @@
         'delete:talent:response',
         'talent:records:list:response',
         'resources:list:response',
+        'photographers:get:response',
         'message:new',
         'message:typing',
         'message:read',

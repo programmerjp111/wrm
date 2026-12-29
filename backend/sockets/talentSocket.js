@@ -14,6 +14,10 @@ const Message = require('../models/Message');
 const User = require('../models/User');
 const Workflow = require('../models/Workflow');
 const Phase = require('../models/Phase');
+const Photographer = require('../models/Photographer');
+const PhotographerStyle = require('../models/PhotographerStyle');
+const PhotographerPackage = require('../models/PhotographerPackage');
+const PhotographerGallery = require('../models/PhotographerGallery');
 const {
   stepRequiresApproval,
   checkStepUnlockedInGroup,
@@ -1801,6 +1805,128 @@ function registerTalentSocket(io) {
         else socket.emit('resources:list:response', errRes);
       }
     });
+
+    // Get photographers with full info, style, packages, and gallery
+    async function handlePhotographersGet(params = {}, ack) {
+      const cb = typeof params === 'function' ? params : ack;
+      const filters = typeof params === 'object' && params !== null ? params : {};
+      try {
+        const baseUrl = getBaseUrlFromSocket(socket);
+        const toStorageUrl = (val) => {
+          if (!val) return null;
+          if (/^https?:\/\//i.test(val)) return val;
+          return `${baseUrl}/storage/${String(val).replace(/^\/+/, '')}`;
+        };
+
+        const where = {};
+        if (filters.photographer_id !== undefined && filters.photographer_id !== null && String(filters.photographer_id).trim() !== '') {
+          const pid = Number(filters.photographer_id);
+          if (!Number.isInteger(pid) || pid <= 0) {
+            const errRes = { success: false, message: 'Invalid photographer_id.' };
+            if (typeof cb === 'function') cb(errRes);
+            else socket.emit('photographers:get:response', errRes);
+            return;
+          }
+          where.id = pid;
+        }
+        if (filters.type === 'represented' || filters.type === 'out_of_town') {
+          where.type = filters.type;
+        }
+        if (filters.photographer_style_id !== undefined && filters.photographer_style_id !== null && String(filters.photographer_style_id).trim() !== '') {
+          const sid = Number(filters.photographer_style_id);
+          if (Number.isInteger(sid) && sid > 0) where.photographer_style_id = sid;
+        }
+        if (filters.search && String(filters.search).trim()) {
+          const q = `%${String(filters.search).trim()}%`;
+          where[Op.or] = [
+            { first_name: { [Op.like]: q } },
+            { last_name: { [Op.like]: q } },
+            { email: { [Op.like]: q } },
+            { instagram: { [Op.like]: q } },
+          ];
+        }
+
+        const photographers = await Photographer.findAll({
+          where,
+          order: [['id', 'DESC']],
+        });
+
+        if (where.id && photographers.length === 0) {
+          const notFound = { success: false, message: 'Photographer not found.' };
+          if (typeof cb === 'function') cb(notFound);
+          else socket.emit('photographers:get:response', notFound);
+          return;
+        }
+
+        const photographerIds = photographers.map((p) => p.id);
+        const [styles, packages, galleries] = photographerIds.length
+          ? await Promise.all([
+              PhotographerStyle.findAll({ attributes: ['id', 'name'] }),
+              PhotographerPackage.findAll({
+                where: { photographer_id: { [Op.in]: photographerIds } },
+                order: [['id', 'ASC']],
+              }),
+              PhotographerGallery.findAll({
+                where: { photographer_id: { [Op.in]: photographerIds } },
+                order: [['id', 'ASC']],
+              }),
+            ])
+          : [[], [], []];
+
+        const styleMap = new Map(styles.map((s) => [Number(s.id), s.toJSON()]));
+        const packagesMap = new Map();
+        for (const pkg of packages) {
+          const raw = pkg.toJSON();
+          const pid = Number(raw.photographer_id);
+          if (!packagesMap.has(pid)) packagesMap.set(pid, []);
+          packagesMap.get(pid).push({
+            ...raw,
+            photo_url: toStorageUrl(raw.photo),
+          });
+        }
+
+        const galleryMap = new Map();
+        for (const img of galleries) {
+          const raw = img.toJSON();
+          const pid = Number(raw.photographer_id);
+          if (!galleryMap.has(pid)) galleryMap.set(pid, []);
+          galleryMap.get(pid).push({
+            ...raw,
+            image_url: toStorageUrl(raw.image),
+          });
+        }
+
+        const data = photographers.map((p) => {
+          const raw = p.toJSON();
+          const pid = Number(raw.id);
+          const style = raw.photographer_style_id ? (styleMap.get(Number(raw.photographer_style_id)) || null) : null;
+          return {
+            ...raw,
+            full_name: [raw.first_name, raw.last_name].filter(Boolean).join(' ').trim(),
+            profile_photo_url: toStorageUrl(raw.profile_photo),
+            resource_url: toStorageUrl(raw.resource),
+            style,
+            packages: packagesMap.get(pid) || [],
+            gallery: galleryMap.get(pid) || [],
+          };
+        });
+
+        const response = {
+          success: true,
+          count: data.length,
+          data,
+        };
+        if (typeof cb === 'function') cb(response);
+        else socket.emit('photographers:get:response', response);
+      } catch (err) {
+        const errRes = { success: false, message: err.message || 'Failed to load photographers.' };
+        if (typeof cb === 'function') cb(errRes);
+        else socket.emit('photographers:get:response', errRes);
+      }
+    }
+
+    socket.on('photographers:get', handlePhotographersGet);
+    socket.on('photographer:get', handlePhotographersGet);
 
     // Soft-delete the currently connected talent by setting deleted_at and deleted_reason
     socket.on('delete:talent', async (params = {}, ack) => {
