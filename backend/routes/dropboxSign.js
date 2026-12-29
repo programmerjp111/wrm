@@ -387,7 +387,14 @@ router.post('/sync-signed-pdf', async (req, res) => {
         signed_pdf_synced_at: new Date().toISOString(),
       },
     });
-    return res.json({ success: true, record });
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const recordJson = typeof record.toJSON === 'function' ? record.toJSON() : record;
+    const fileUrl = recordJson.file_path
+      ? (/^https?:\/\//i.test(recordJson.file_path)
+        ? recordJson.file_path
+        : `${baseUrl}/storage/app/public/talents/${recordJson.talent_id}/${String(recordJson.file_path).replace(/^\/+/, '')}`)
+      : null;
+    return res.json({ success: true, record: { ...recordJson, file_url: fileUrl } });
   } catch (err) {
     console.error('POST /api/dropbox-sign/sync-signed-pdf error:', err);
     return res.status(500).json({ success: false, message: err.message || 'Failed to sync signed PDF.' });

@@ -43,6 +43,13 @@ function docUrl(req, filePath) {
   return `${req.protocol}://${req.get('host')}/storage/app/public/documents/${filePath}`;
 }
 
+function stripFileExtension(filename) {
+  if (!filename || typeof filename !== 'string') return filename;
+  const trimmed = filename.trim();
+  const parsed = path.parse(trimmed);
+  return parsed.name || trimmed;
+}
+
 // GET /api/documents?parent_id=&option_id=
 router.get('/', async (req, res) => {
   try {
@@ -77,8 +84,12 @@ router.post('/', async (req, res) => {
       if (err) return res.status(400).json({ error: err.message });
       try {
         const { name, type, parent_id, created_by, option_id, stage_id } = req.body;
+        const rawName = (name && String(name).trim()) || req.file?.originalname || '';
+        const docName = (type === 'file' || req.file) && type !== 'folder'
+          ? stripFileExtension(rawName)
+          : rawName;
         if (type === 'folder') {
-          const sanitized = name.replace(/[/\\?%*:|"<>]/g, '_');
+          const sanitized = docName.replace(/[/\\?%*:|"<>]/g, '_');
           fs.mkdirSync(path.join(BASE, subDir, sanitized), { recursive: true });
         }
         const filePath = req.file ? (subDir ? `${subDir}/${req.file.filename}` : req.file.filename) : null;
@@ -94,7 +105,7 @@ router.post('/', async (req, res) => {
         if (optionId) optionId = String(optionId);
 
         const doc = await Document.create({
-          name,
+          name: docName,
           type,
           parent_id: parent_id || parentId || null,
           file_path: filePath,
@@ -128,7 +139,8 @@ router.put('/:id/replace', async (req, res) => {
           if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
         }
         const filePath = subDir ? `${subDir}/${req.file.filename}` : req.file.filename;
-        const newName = req.body?.name && req.body.name.trim() ? req.body.name.trim() : req.file.originalname;
+        const rawName = req.body?.name && req.body.name.trim() ? req.body.name.trim() : req.file.originalname;
+        const newName = doc.type === 'folder' ? rawName : stripFileExtension(rawName);
         await doc.update({
           name: newName,
           file_path: filePath,

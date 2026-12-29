@@ -13,6 +13,7 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
   const [documentCategory, setDocumentCategory] = useState('Signed Document');
   const [audits, setAudits] = useState([]);
   const [sourceRecord, setSourceRecord] = useState(null);
+  const [syncedRecord, setSyncedRecord] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [syncingPdf, setSyncingPdf] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -36,6 +37,7 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
     setDocumentCategory('Signed Document');
     setPreviewOpen(false);
     setError('');
+    setSyncedRecord(null);
     setSourceRecord(record.source_record || null);
 
     if (talentId && record.id) {
@@ -56,6 +58,10 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
 
   async function submitDecision(decision) {
     if (!record || !talentId) return;
+    if (needsSignedPdfSync) {
+      setError('Please sync the signed PDF first, review the document, and then approve or reject.');
+      return;
+    }
     if (decision === 'reject' && !rejectionReason.trim()) {
       setError('A rejection reason is required.');
       return;
@@ -125,11 +131,11 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
     }
   }
 
-  const displayRecord = sourceRecord && !record?.file_name ? sourceRecord : record;
-  const subData = (record?.submission_data && Object.keys(record.submission_data).length > 0)
-    ? record.submission_data
+  const activeRecord = syncedRecord || record;
+  const subData = (activeRecord?.submission_data && Object.keys(activeRecord.submission_data).length > 0)
+    ? activeRecord.submission_data
     : (sourceRecord?.submission_data || {});
-  const submittedFileRecord = record?.file_name ? record : (sourceRecord?.file_name ? sourceRecord : null);
+  const submittedFileRecord = activeRecord?.file_name ? activeRecord : (sourceRecord?.file_name ? sourceRecord : null);
 
   useEffect(() => {
     if (!previewOpen || !talentId || !submittedFileRecord?.id) {
@@ -170,15 +176,17 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
   }, [previewOpen, talentId, submittedFileRecord?.id, submittedFileRecord?.file_name, submittedFileRecord?.file_type]);
   const signatureRequestId =
     subData?.signature_request_id ||
-    record?.metadata?.signature_request_id ||
+    activeRecord?.metadata?.signature_request_id ||
     sourceRecord?.metadata?.signature_request_id ||
     null;
-  const targetPdfRecord = sourceRecord || record;
-  const isViewOnly = record?.approval_status === 'not_required';
+  const targetPdfRecord = sourceRecord || activeRecord;
+  const isViewOnly = activeRecord?.approval_status === 'not_required';
+  const needsSignedPdfSync = Boolean(signatureRequestId) && !submittedFileRecord?.file_name;
 
   async function handleSyncSignedPdf() {
     if (!talentId || !targetPdfRecord?.id || !signatureRequestId) return;
     setSyncingPdf(true);
+    setError('');
     try {
       const res = await fetch('/api/dropbox-sign/sync-signed-pdf', {
         method: 'POST',
@@ -193,10 +201,13 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
       if (!res.ok || !data.record) throw new Error(data.message || 'Signed PDF not available yet.');
       if (sourceRecord && targetPdfRecord.id === sourceRecord.id) {
         setSourceRecord(data.record);
-      } else if (onReviewed) {
+      } else {
+        setSyncedRecord(data.record);
+      }
+      if (onReviewed) {
         onReviewed(data);
       }
-      toasts.success('Signed PDF synced from Dropbox Sign.');
+      toasts.success('Signed PDF synced. Please review the document and then approve or reject.');
     } catch (err) {
       toasts.error(err.message || 'Failed to sync signed PDF.');
     } finally {
@@ -227,7 +238,8 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
                 type="button"
                 className="btn btn-light-danger"
                 onClick={() => submitDecision('reject')}
-                disabled={submitting}
+                disabled={submitting || needsSignedPdfSync}
+                title={needsSignedPdfSync ? 'Sync the signed PDF first before rejecting.' : undefined}
               >
                 {isMarkAttendance ? 'Mark Not Attended' : 'Reject'}
               </button>
@@ -235,7 +247,8 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
                 type="button"
                 className="btn btn-success"
                 onClick={() => submitDecision('approve')}
-                disabled={submitting}
+                disabled={submitting || needsSignedPdfSync}
+                title={needsSignedPdfSync ? 'Sync the signed PDF first before approving.' : undefined}
               >
                 {submitting ? 'Processing…' : isMarkAttendance ? 'Mark Attended' : 'Approve'}
               </button>
@@ -278,32 +291,40 @@ export default function SubmissionReviewModal({ open, record, onClose, onReviewe
             <div className="p-3 rounded border">
               {subData && Object.keys(subData).length > 0 ? (
                 Object.entries(subData).map(([k, v]) => (
-                  <div key={k} className="mb-2 fs-7">
-                    <span className="text-muted text-capitalize">{k.replace(/_/g, ' ')}: </span>
-                    <span className="text-dark fw-semibold">{String(v)}</span>
-                  </div>
+                  // <div key={k} className="mb-2 fs-7">
+                  //   <span className="text-muted text-capitalize">{k.replace(/_/g, ' ')}: </span>
+                  //   <span className="text-dark fw-semibold">{String(v)}</span>
+                  // </div>
+                  <div></div>
                 ))
               ) : !submittedFileRecord ? (
                 <div className="text-muted fs-7">No form data submitted yet.</div>
               ) : null}
 
               {signatureRequestId && (
-                <div className="mb-3 p-2 px-3 rounded border bg-light-success d-flex align-items-center justify-content-between flex-wrap gap-2">
-                  <div className="fs-8">
-                    <span className="fw-bold text-success">Dropbox Sign</span>{' '}
-                    <span className="text-muted">Request ID:</span>{' '}
-                    <code className="text-dark">{signatureRequestId}</code>
-                    {subData?.signed && <Badge tone="success" className="ms-2">Signed</Badge>}
+                <div className="mb-3 p-2 px-3 rounded border bg-light-success">
+                  <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <div className="fs-8">
+                      <span className="fw-bold text-success">Dropbox Sign</span>{' '}
+                      <span className="text-muted">Request ID:</span>{' '}
+                      <code className="text-dark">{signatureRequestId}</code>
+                      {subData?.signed && <Badge tone="success" className="ms-2">Signed</Badge>}
+                    </div>
+                    {!submittedFileRecord?.file_name && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-light-primary"
+                        onClick={handleSyncSignedPdf}
+                        disabled={syncingPdf}
+                      >
+                        {syncingPdf ? 'Syncing PDF…' : 'Sync Signed PDF'}
+                      </button>
+                    )}
                   </div>
-                  {!submittedFileRecord?.file_name && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-light-primary"
-                      onClick={handleSyncSignedPdf}
-                      disabled={syncingPdf}
-                    >
-                      {syncingPdf ? 'Syncing PDF…' : 'Sync Signed PDF'}
-                    </button>
+                  {needsSignedPdfSync && (
+                    <div className="text-warning-emphasis fs-8 mt-2 fw-semibold">
+                      Please sync the signed PDF first, review the document, and then approve or reject.
+                    </div>
                   )}
                 </div>
               )}

@@ -51,7 +51,9 @@ async function dropboxSignRequest(endpoint, { method = 'GET', body = null, timeo
   if (expectBinary) {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Dropbox Sign download failed (${res.status}): ${errText || res.statusText}`);
+      const err = new Error(`Dropbox Sign download failed (${res.status}): ${errText || res.statusText}`);
+      err.status = res.status;
+      throw err;
     }
     return Buffer.from(await res.arrayBuffer());
   }
@@ -111,9 +113,25 @@ async function resolveDropboxTemplateForStep({ record, step }) {
   const recordSettings = parseJsonObject(record?.metadata?.settings);
   const s = { ...recordSettings, ...stepSettings };
 
-  const dbDocId = s.selectedDbDocId ? String(s.selectedDbDocId) : null;
-  let rawTmplId = (s.dropboxTemplateId || s.templateId || record?.metadata?.dropbox_template_id)
-    ? String(s.dropboxTemplateId || s.templateId || record?.metadata?.dropbox_template_id).trim()
+  const dbDocId = (s.selectedDbDocId || s.dropboxDoc?.id || s.template?.id || record?.metadata?.dropbox_doc_id)
+    ? String(s.selectedDbDocId || s.dropboxDoc?.id || s.template?.id || record?.metadata?.dropbox_doc_id)
+    : null;
+  let rawTmplId = (
+    s.dropboxTemplateId
+    || s.templateId
+    || s.template_id
+    || s.dropboxDoc?.template_id
+    || s.template?.template_id
+    || record?.metadata?.dropbox_template_id
+  )
+    ? String(
+      s.dropboxTemplateId
+      || s.templateId
+      || s.template_id
+      || s.dropboxDoc?.template_id
+      || s.template?.template_id
+      || record?.metadata?.dropbox_template_id
+    ).trim()
     : null;
   if (!rawTmplId && typeof step?.content === 'string') {
     const urlMatch = step.content.match(/\/templates\/([a-zA-Z0-9_-]+)/);
@@ -372,10 +390,23 @@ async function downloadSignedPdfToTalentRecord({ talentId, record, signatureRequ
   if (!sigReqId || !talentId || !record) return null;
 
   try {
-    const pdfBuffer = await dropboxSignRequest(
-      `/signature_request/files/${encodeURIComponent(sigReqId)}?file_type=pdf`,
-      { expectBinary: true, timeoutMs: 20000 }
-    );
+    const retryDelaysMs = [1500, 2000, 2500, 3000];
+    let pdfBuffer = null;
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+      try {
+        pdfBuffer = await dropboxSignRequest(
+          `/signature_request/files/${encodeURIComponent(sigReqId)}?file_type=pdf`,
+          { expectBinary: true, timeoutMs: 20000 }
+        );
+        break;
+      } catch (err) {
+        const isProcessing409 = err?.status === 409 || /\(409\)/.test(err?.message || '');
+        if (!isProcessing409 || attempt === retryDelaysMs.length) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+      }
+    }
 
     if (!pdfBuffer || pdfBuffer.length === 0) return null;
 
