@@ -59,8 +59,8 @@ BACKEND_PORT="${BACKEND_PORT:-5000}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
 echo "==> Building and starting containers (backend:$BACKEND_PORT frontend:$FRONTEND_PORT)"
-docker compose build --no-cache
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.local.yml build --no-cache
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 
 echo "==> Removing unused images"
 docker image prune -f

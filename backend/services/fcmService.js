@@ -18,19 +18,30 @@ function resolveServiceAccountPath() {
   return path.resolve(__dirname, '../secrets/firebase-service-account.json');
 }
 
+function loadServiceAccount() {
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  }
+
+  const serviceAccountPath = resolveServiceAccountPath();
+  if (!fs.existsSync(serviceAccountPath)) {
+    initError = `Firebase service account file not found at ${serviceAccountPath}`;
+    console.warn('[fcm] disabled:', initError);
+    return null;
+  }
+
+  return JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
+}
+
 function getMessaging() {
   if (initAttempted) return messagingInstance;
   initAttempted = true;
 
   try {
-    const serviceAccountPath = resolveServiceAccountPath();
-    if (!fs.existsSync(serviceAccountPath)) {
-      initError = `Firebase service account file not found at ${serviceAccountPath}`;
-      console.warn('[fcm] disabled:', initError);
+    const serviceAccount = loadServiceAccount();
+    if (!serviceAccount) {
       return null;
     }
-
-    const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
 
     if (getApps().length === 0) {
       initializeApp({

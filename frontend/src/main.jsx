@@ -10,7 +10,8 @@ const API_BASE = rawApiUrl
       const base = rawApiUrl.replace(/\/$/, '');
       return base.endsWith('/api') ? base : `${base}/api`;
     })()
-  : `${window.location.protocol}//${window.location.hostname}/api`;
+  // : `${window.location.protocol}//${window.location.hostname}/api`;
+  : `${window.location.origin}/api`;
 
 const originalFetch = window.fetch;
 window.fetch = function (input, init) {
